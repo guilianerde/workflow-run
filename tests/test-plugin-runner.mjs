@@ -114,6 +114,67 @@ test('默认 bug 的同一真实检查先失败，B4 带证据返工 B3，修复
   assert.deepEqual(s.visits.map(v => v.key), ['B1','B2','B3','B4','B3','B4','B5']);
 });
 
+test('同一个内置审查节点在不同流程中按装配返回不同位置', async t => {
+  const review = builtins.workflows.find(f => f.id === 'feature').nodes.find(n => n.key === 'F7').use;
+  const revision = { id: 'revision', goal: '接收返工证据', inputs: {}, outputs: {}, steps: [], accept: () => ({ pass: true }) };
+  const workflows = ['F5', 'B3'].map(destination => ({
+    id: 'route-' + destination, entry: 'Review', inputs: review.inputs,
+    nodes: [
+      { key: 'Review', use: review, from: { change: 'run.input.change', verification: 'run.input.verification' }, expose: { review: 'review.review' } },
+      { key: destination, use: revision },
+    ],
+    transitions: [
+      { id: 'approved', from: 'Review', to: '$end' },
+      { id: 'stale', from: 'Review', to: destination, on: 'rework',
+        when: ({ evidence, inputs }) => evidence.result === 'stale' && evidence.changeDigest === inputs.change.digest },
+      { id: 'finish', from: destination, to: '$end' },
+    ],
+  }));
+  const runner = createRunner({ root: project(t), core: { workflows } });
+  const inputs = {
+    change: { digest: 'old', summary: '待审变更' },
+    verification: { method: 'command', changeDigest: 'old', command: ['node', '--version'], exitCode: 0, result: 'passed' },
+  };
+  for (const destination of ['F5', 'B3']) {
+    const state = await runner.start({ workflowId: 'route-' + destination, inputs });
+    assert.equal(state.status, 'completed', state.reason);
+    assert.deepEqual(state.visits.map(v => v.key), ['Review', destination]);
+    const receipt = state.visits[0].steps.review.control;
+    assert.equal(Object.hasOwn(receipt, 'target'), false);
+    assert.deepEqual(current(state).incoming.evidence, receipt.evidence);
+    assert.equal(current(state).incoming.reason, receipt.reason);
+  }
+});
+
+test('旧插件回执的 target 仅供查看，证据须唯一匹配一个返工出口', async t => {
+  const legacy = unit('legacy.review', ({ runInputs }) => ({
+    status: 'rework', target: 'Plan', reason: '需要修订', evidence: { finding: runInputs.finding },
+  }));
+  const core = simple([{ id: 'review', use: legacy }]);
+  const flow = core.workflows[0];
+  flow.inputs = { finding: text };
+  for (const [key, finding] of [['Plan', 'design'], ['Fix', 'code']]) {
+    flow.nodes.push({ key, use: { id: key, goal: key, inputs: {}, outputs: {}, steps: [], accept: () => ({ pass: true }) } });
+    flow.transitions.push(
+      { id: 'revise-' + key, from: 'N', to: key, on: 'rework', when: ({ evidence }) => [finding, 'both'].includes(evidence.finding) },
+      { id: 'finish-' + key, from: key, to: '$end' },
+    );
+  }
+  const runner = createRunner({ root: rootFor(t), core });
+  const start = finding => runner.start({ workflowId: flow.id, inputs: { finding } });
+  const selected = await start('code');
+  assert.equal(selected.status, 'completed', selected.reason);
+  assert.deepEqual(selected.visits.map(v => v.key), ['N', 'Fix']);
+  assert.equal(selected.visits[0].steps.review.control.target, 'Plan');
+  for (const [finding, message] of [['both', /出口冲突/], ['unknown', /出口未匹配/]]) {
+    const state = await start(finding);
+    assert.equal(state.status, 'blocked');
+    assert.match(state.reason, message);
+    assert.deepEqual(state.visits.map(v => v.key), ['N']);
+    assert.deepEqual(state.transitions, []);
+  }
+});
+
 test('挂载校验、独立步骤排序、三层作用域与条件出口', async t => {
   const trace = [];
   const step = (id, order, after = []) => ({ id, order, after, use: unit(id, () => { trace.push(id); return ok({}); }) });
@@ -244,7 +305,7 @@ test('没有权限的共享调用按层失败；共享结果不参与节点流�
   let s = await createRunner({root:rootFor(t),core}).start({workflowId:'custom'});
   assert.equal(s.status,'completed',s.reason);
   assert.equal(current(s).steps.caller.children[0].status,'failed');
-  coreLookup.run = () => ({status:'rework',target:'N',reason:'invalid',evidence:{example:true}});
+  coreLookup.run = () => ({status:'rework',reason:'invalid',evidence:{example:true}});
   caller.run = async ctx => ok(await ctx.call('core.lookup',{}));
   s = await createRunner({root:rootFor(t),core}).start({workflowId:'custom'});
   assert.equal(s.status,'blocked'); assert.match(s.reason,/仅节点步骤/);

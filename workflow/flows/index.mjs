@@ -36,11 +36,11 @@ const scenarios = {
     return { pass: true };
   },
 };
-function approvedDocument(id, goal, ports, target) {
+function approvedDocument(id, goal, ports) {
   return { id, goal, inputs: ports, outputs: { artifact: T.artifact },
     steps: [
       step('write', hostTask(id + '.draft', ports, 'document', T.document, goal + '，返回含 Markdown 正文 text 的文档。'), fromNode(ports)),
-      step('confirm', confirmDocument(id + '.confirm', target), { document: 'write.document' }),
+      step('confirm', confirmDocument(id + '.confirm'), { document: 'write.document' }),
       step('publish', publishDocument(id), { document: 'confirm.document' }),
     ], accept,
   };
@@ -51,35 +51,34 @@ function implement(id, ports) {
     step('snapshot', recordChange, { summary: 'implement.summary' }),
   ], accept };
 }
-function verify(id, target, isBug) {
+function verify(id, isBug) {
   const ports = isBug ? { change: T.change, reproduction: T.reproduction, previous: T.verification } : { change: T.change };
   return { id, goal: '执行检查并把结果绑定到本轮代码', inputs: ports, outputs: { verification: T.verification },
-    steps: [step('regression', verification(id + '.check', target), fromNode(ports))],
+    steps: [step('regression', verification(id + '.check'), fromNode(ports))],
     accept: ({ verification: v }, ctx) => ({ pass: v.result === 'passed' && v.changeDigest === ctx.inputs.change.digest, reason: '检查未通过或版本不匹配' }),
   };
 }
 const auditInputs = { change: T.change, verification: T.verification };
-const audit = target => ({
+const audit = {
   id: 'code.review', inputs: auditInputs, outputs: { review: T.review }, reply: T.review, idempotent: true,
-  target,
   run(ctx, data) {
     if (data.verification.changeDigest !== data.change.digest) return failed('验证证据与收到的变更不匹配');
-    return staleChange(ctx, data.change, target) ?? wait('host', '审查本轮真实变更和测试覆盖，返回 blockers 和 notes；记录审查依据和未覆盖项。', data);
+    return staleChange(ctx, data.change) ?? wait('host', '审查本轮真实变更和测试覆盖，返回 blockers 和 notes；记录审查依据和未覆盖项。', data);
   },
-  resume: (ctx, data, review) => staleChange(ctx, data.change, target) ?? ok({ review }),
-});
+  resume: (ctx, data, review) => staleChange(ctx, data.change) ?? ok({ review }),
+};
 const auditNode = { id: 'code-review', goal: '取得本轮代码的独立审查结论', inputs: auditInputs,
-  outputs: { review: T.review }, steps: [step('review', audit('F5'), fromNode(auditInputs))], accept };
+  outputs: { review: T.review }, steps: [step('review', audit, fromNode(auditInputs))], accept };
 
-function delivery(target, includeReview) {
+function delivery(includeReview) {
   const decision = {
-    id: 'delivery.choose', target, inputs: { ...auditInputs, review: T.review }, outputs: { document: T.document }, reply: T.decision, idempotent: true,
-    run: (ctx, data) => staleChange(ctx, data.change, target) ?? wait('user', '选择 deliver 或 repair。交付时在 acceptedRisks 中逐项明确接受遗留阻塞风险。', data),
+    id: 'delivery.choose', inputs: { ...auditInputs, review: T.review }, outputs: { document: T.document }, reply: T.decision, idempotent: true,
+    run: (ctx, data) => staleChange(ctx, data.change) ?? wait('user', '选择 deliver 或 repair。交付时在 acceptedRisks 中逐项明确接受遗留阻塞风险。', data),
     resume(ctx, { change, review, verification: v }, choice) {
-      const stale = staleChange(ctx, change, target);
+      const stale = staleChange(ctx, change);
       if (stale) return stale;
       if (v.changeDigest !== change.digest) return failed('交付所依据的代码与验证不匹配');
-      if (choice.choice === 'repair') return { status: 'rework', target, reason: '用户选择修复', evidence: { changeDigest: change.digest, choice: 'repair' } };
+      if (choice.choice === 'repair') return { status: 'rework', reason: '用户选择修复', evidence: { changeDigest: change.digest, choice: 'repair' } };
       if (review.blockers.some(risk => !choice.acceptedRisks?.includes(risk))) return failed('仍有未经用户明确接受的阻塞风险');
       const result = v.method === 'manual' ? v.observed + '（' + v.reference + '）' : JSON.stringify(v.command) + ' → ' + v.exitCode;
       const text = ['# 交付说明', change.summary, '## 验证', result,
@@ -90,7 +89,7 @@ function delivery(target, includeReview) {
   const reviewRef = includeReview ? 'review.review' : 'node.review';
   return { id: includeReview ? 'bug-delivery' : 'feature-delivery', goal: '取得绑定当前版本的交付决定，生成交付说明',
     inputs: includeReview ? auditInputs : decision.inputs, outputs: { delivery: T.artifact }, steps: [
-      ...(includeReview ? [step('review', audit(target), fromNode(auditInputs))] : []),
+      ...(includeReview ? [step('review', audit, fromNode(auditInputs))] : []),
       step('choose', decision, { ...fromNode(auditInputs), review: reviewRef }),
       step('publish', publishDocument('delivery'), { document: 'choose.document' }),
     ], accept };
@@ -105,14 +104,14 @@ export const feature = {
   nodes: [
     position('F1', intake, { source: 'run.input.source' }, { draft: 'understand.draft', review: 'review.review' }),
     position('F2', scenarios, { draft: 'F1.draft' }, { progress: 'investigate.progress' }),
-    position('F3', approvedDocument('requirement', '确定需求基线与验收标准', { draft: T.draft, progress: T.progress }, 'F2'),
+    position('F3', approvedDocument('requirement', '确定需求基线与验收标准', { draft: T.draft, progress: T.progress }),
       { draft: 'F1.draft', progress: 'F2.progress' }, { artifact: 'publish.artifact' }),
-    position('F4', approvedDocument('plan', '制定并确认实施与验证方案', { requirement: T.artifact }, 'F4'),
+    position('F4', approvedDocument('plan', '制定并确认实施与验证方案', { requirement: T.artifact }),
       { requirement: 'F3.artifact' }, { artifact: 'publish.artifact' }),
     position('F5', implement('feature-change', { plan: T.artifact }), { plan: 'F4.artifact' }, { change: 'snapshot.change' }),
-    position('F6', verify('feature-verification', 'F5', false), { change: 'F5.change' }, { verification: 'regression.verification' }),
+    position('F6', verify('feature-verification', false), { change: 'F5.change' }, { verification: 'regression.verification' }),
     position('F7', auditNode, { change: 'F5.change', verification: 'F6.verification' }, { review: 'review.review' }),
-    position('F8', delivery('F5', false), { change: 'F5.change', verification: 'F6.verification', review: 'F7.review' }, { delivery: 'publish.artifact' }),
+    position('F8', delivery(false), { change: 'F5.change', verification: 'F6.verification', review: 'F7.review' }, { delivery: 'publish.artifact' }),
   ],
   transitions: [
     forward('F1', 'F2'),
@@ -129,7 +128,7 @@ const reproduce = {
   outputs: { reproduction: T.reproduction, verification: T.verification }, steps: [
     step('case', hostTask('bug.describe', { source: T.source }, 'reproduction', T.reproduction,
       '记录复现用例 id、预期 expected、实际 actual 和可复现步骤 steps。需要人工观测的用例填写 method: manual。'), { source: 'node.source' }),
-    step('reproduce', verification('bug.reproduce', null, true), { reproduction: 'case.reproduction' }),
+    step('reproduce', verification('bug.reproduce', { reproduce: true }), { reproduction: 'case.reproduction' }),
   ], accept: ({ verification: v }) => ({ pass: v.result === 'failed', reason: '需要观察到失败证据' }),
 };
 const cause = { id: 'bug-cause', goal: '定位根因、影响范围及证据', inputs: { reproduction: T.reproduction, verification: T.verification },
@@ -141,8 +140,8 @@ export const bug = {
     position('B1', reproduce, { source: 'run.input.source' }, { reproduction: 'case.reproduction', verification: 'reproduce.verification' }),
     position('B2', cause, { reproduction: 'B1.reproduction', verification: 'B1.verification' }, { cause: 'diagnose.cause' }),
     position('B3', implement('bug-change', { cause: T.cause }), { cause: 'B2.cause' }, { change: 'snapshot.change' }),
-    position('B4', verify('bug-verification', 'B3', true), { change: 'B3.change', reproduction: 'B1.reproduction', previous: 'B1.verification' }, { verification: 'regression.verification' }),
-    position('B5', delivery('B3', true), { change: 'B3.change', verification: 'B4.verification' }, { delivery: 'publish.artifact' }),
+    position('B4', verify('bug-verification', true), { change: 'B3.change', reproduction: 'B1.reproduction', previous: 'B1.verification' }, { verification: 'regression.verification' }),
+    position('B5', delivery(true), { change: 'B3.change', verification: 'B4.verification' }, { delivery: 'publish.artifact' }),
   ],
   transitions: [
     forward('B1', 'B2'), forward('B2', 'B3'), forward('B3', 'B4'), forward('B4', 'B5'),

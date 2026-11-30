@@ -2,6 +2,8 @@
 
 新流程的运行器位于 `workflow/core/runner.mjs`，内置装配位于 `workflow/flows/`。[架构与挂载协议](workflow-node-plugin-architecture.md)
 
+修改挂载或声明规则前，先取得用户对范围和具体方案的两次明确确认。[核心规则变更](workflow-node-plugin-architecture.md#核心规则变更)
+
 开发对话按额度恢复续跑时，定时入口使用 `node scripts/codex-quota-retry.mjs <对话 UUID>`。它在原目标因额度中断、且服务端明确恢复普通额度时返回 `resume`。暂停、预算受限、活动中或已经完成的目标返回 `none`。客户端需要在线才可唤醒原对话，实际续接时间取决于首次可用的调度机会。
 
 [返回首页](../README.md) · [安装与升级](installation.md) · [工作流与命令](workflows.md) · [外部能力集成](integrations.md) · [团队共享、产物与模板](team-guide.md)

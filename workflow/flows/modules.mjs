@@ -106,12 +106,12 @@ export const understand = {
 export const reviewDraft = hostTask('requirement.review', { draft: T.draft, rules: T.rules }, 'review', T.review,
   '逐条对照本轮规则评审需求草案，返回阻塞项 blockers 和评审记录 notes。');
 
-export function confirmDocument(id, target) {
-  return { id, target, inputs: { document: T.document }, outputs: { document: T.document }, reply: T.confirmation, idempotent: true,
+export function confirmDocument(id) {
+  return { id, inputs: { document: T.document }, outputs: { document: T.document }, reply: T.confirmation, idempotent: true,
     run: (_ctx, data) => wait('user', '请核对本轮文档，返回 confirmed。需要返工时可附 reason。', data),
     resume(_ctx, { document }, reply) {
       if (reply.confirmed) return ok({ document });
-      return { status: 'rework', target, reason: reply.reason || '用户要求修订', evidence: { digest: hash(document.text), confirmed: false } };
+      return { status: 'rework', reason: reply.reason || '用户要求修订', evidence: { digest: hash(document.text), confirmed: false } };
     },
   };
 }
@@ -139,38 +139,42 @@ export const recordChange = {
   id: 'change.snapshot', inputs: { summary: T.text }, outputs: { change: T.change }, idempotent: true,
   run: (ctx, { summary }) => ok({ change: { ...snapshot(ctx), summary } }),
 };
-export function staleChange(ctx, change, target, currentDigest = snapshot(ctx).digest) {
+// 兼容 1.0 的 staleChange(ctx, change, target, digest)。
+export function staleChange(ctx, change, currentSnapshot, legacyDigest) {
+  const currentDigest = currentSnapshot?.digest ?? legacyDigest ?? snapshot(ctx).digest;
   if (currentDigest === change.digest) return null;
-  return { status: 'rework', target, reason: '代码已变化，重新取得本轮实现和验证证据',
+  return { status: 'rework', reason: '代码已变化，重新取得本轮实现和验证证据',
     evidence: { result: 'stale', changeDigest: change.digest, currentDigest } };
 }
 
-export function verification(id, target, reproduce = false) {
+// 兼容 1.0 的 verification(id, target, reproduce)。
+export function verification(id, options, legacyReproduce = false) {
+  const reproduce = options?.reproduce ?? legacyReproduce;
   function finish(evidence) {
     if (reproduce && evidence.result !== 'failed') return failed('复现检查通过，尚未观察到报告的失败');
-    if (!reproduce && evidence.result !== 'passed') return { status: 'rework', target, reason: '本轮验证失败', evidence };
+    if (!reproduce && evidence.result !== 'passed') return { status: 'rework', reason: '本轮验证失败', evidence };
     return ok({ verification: evidence });
   }
   async function run(ctx, inputs, command) {
     const before = snapshot(ctx);
-    if (inputs.change && inputs.change.digest !== before.digest) return staleChange(ctx, inputs.change, target, before.digest);
+    if (inputs.change && inputs.change.digest !== before.digest) return staleChange(ctx, inputs.change, before);
     let exitCode = 0, stdout = '', stderr = '';
     try { ({ stdout, stderr } = await exec(command[0], command.slice(1), { cwd: ctx.root, signal: ctx.signal, maxBuffer: 8 * 1024 * 1024 })); }
     catch (e) {
       if (!Number.isInteger(e.code)) throw e;
       exitCode = e.code; stdout = e.stdout ?? ''; stderr = e.stderr ?? '';
     }
-    const after = snapshot(ctx).digest;
-    if (after !== before.digest) return reproduce ? failed('复现期间代码有变更，请重新取得证据') : staleChange(ctx, inputs.change, target, after);
+    const after = snapshot(ctx);
+    if (after.digest !== before.digest) return reproduce ? failed('复现期间代码有变更，请重新取得证据') : staleChange(ctx, inputs.change, after);
     return finish({ method: 'command', changeDigest: before.digest, command, exitCode, stdout: stdout.slice(-8192), stderr: stderr.slice(-8192),
       result: exitCode === 0 ? 'passed' : 'failed', ...(inputs.reproduction && { reproductionId: inputs.reproduction.id }) });
   }
-  return { id, target, reproduce, inputs: reproduce ? { reproduction: T.reproduction } : { change: T.change, reproduction: optional(T.reproduction), previous: optional(T.verification) },
+  return { id, reproduce, inputs: reproduce ? { reproduction: T.reproduction } : { change: T.change, reproduction: optional(T.reproduction), previous: optional(T.verification) },
     outputs: { verification: T.verification }, reply: contract('verification-reply', v => argv(v) || observation(v)),
     run(ctx, inputs) {
       if (inputs.reproduction?.method === 'manual') {
         const before = snapshot(ctx);
-        if (inputs.change && inputs.change.digest !== before.digest) return staleChange(ctx, inputs.change, target, before.digest);
+        if (inputs.change && inputs.change.digest !== before.digest) return staleChange(ctx, inputs.change, before);
         return { ...wait('user', '请在这个版本按原复现步骤验证，提交实际 result (passed/failed)、observed 和依据 reference。', { ...inputs, changeDigest: before.digest }), checkpoint: { digest: before.digest } };
       }
       const command = inputs.previous?.command ?? ctx.runInputs.check;
@@ -179,10 +183,10 @@ export function verification(id, target, reproduce = false) {
     resume(ctx, inputs, reply, checkpoint) {
       if (!checkpoint) return argv(reply) ? run(ctx, inputs, reply) : failed('此待办需要可执行的命令参数数组');
       if (!observation(reply)) return failed('此待办需要人工实测结果和证据引用');
-      const now = snapshot(ctx).digest;
-      if (now !== checkpoint.digest) return reproduce ? failed('人工复现期间代码有变更') : staleChange(ctx, inputs.change, target, now);
+      const now = snapshot(ctx);
+      if (now.digest !== checkpoint.digest) return reproduce ? failed('人工复现期间代码有变更') : staleChange(ctx, inputs.change, now);
       return finish({ method: 'manual', result: reply.result, observed: reply.observed, reference: reply.reference,
-        changeDigest: now, reproductionId: inputs.reproduction.id });
+        changeDigest: now.digest, reproductionId: inputs.reproduction.id });
     },
   };
 }

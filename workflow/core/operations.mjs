@@ -160,7 +160,7 @@ export async function execute(op, module, services, runtime, isShared = false) {
       throw new Suspended();
     }
     if (result?.status === 'rework') {
-      if (isShared || !visit.key || typeof result.target !== 'string' || !result.reason || !result.evidence) throw new Error('仅节点步骤可携带目标、原因和证据提出返工');
+      if (isShared || !visit.key || !result.reason || !result.evidence) throw new Error('仅节点步骤可携带原因和本轮证据提出返工');
       op.status = 'rework'; op.control = jsonValue(result); save();
       return;
     }

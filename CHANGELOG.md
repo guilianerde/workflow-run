@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-11-30
+
+### 变更
+
+- 节点步骤提交返工原因和本轮证据，由流程选择唯一匹配的返工出口。旧插件回执中的 `target` 仅供查看。依赖该字段区分去向的项目可按证据调整各出口的 `when` 条件。
+
 ## [1.0.0] - 2026-11-30
 
 ### 新增
@@ -516,7 +522,8 @@
 - 安装器改为单一 Node 实现，`init-skills.sh` / `init-skills.ps1` 只是薄封装。
 - `code-review` 改名为 `project-review`，升级时自动清理旧名。
 
-[Unreleased]: https://github.com/guilianerde/workflow-run/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/guilianerde/workflow-run/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/guilianerde/workflow-run/compare/v1.0.0...v2.0.0
 [1.0.0]: https://github.com/guilianerde/workflow-run/compare/v0.37.1...v1.0.0
 [0.37.1]: https://github.com/guilianerde/workflow-run/compare/v0.37.0...v0.37.1
 [0.37.0]: https://github.com/guilianerde/workflow-run/compare/v0.36.1...v0.37.0

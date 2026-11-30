@@ -58,6 +58,8 @@ export default core => ({
 | `core.hooks`、`workflow.hooks` | 通过 `on: 'run.start'` 或 `on: 'node.enter'` 自动调度 |
 | `workflow.transitions` | 以 `{ id, from, to, when? }` 声明出口，`to: '$end'` 表示完成。允许多个出口、回边和自环。多个条件同时满足时停在当前节点。返工边另声明 `on: 'rework'` 和证据条件 |
 
+节点步骤用 `{ status: 'rework', reason, evidence }` 提交返工。运行器评估当前位置的全部返工出口，沿唯一匹配本轮证据的边进入下一轮。零个或多个匹配时，运行留在当前节点并记录原因。1.0.0 插件回执中的 `target` 仍可在步骤记录中查看，实际去向取自流程声明的 `to`。升级前已启动的内置流程，用创建它时的运行器和装配版本续跑。
+
 节点声明 `id, goal, inputs, outputs, steps, accept`。可执行模块声明 `id, inputs, outputs, run`。契约包含 `id, version, validate`，可选输入包装为 `{ contract, optional: true }`。模块返回 `ok` 和命名输出、`failed` 和原因、`wait` 和待办，或由节点步骤提交带证据的 `rework`。等待模块提供 `resume(context, inputs, reply, checkpoint)` 和适用的答复契约 `reply`。项目应为闭包或外部实现依赖的变更更新模块或装配的 `version`。
 
 ## 装配查询能力单元

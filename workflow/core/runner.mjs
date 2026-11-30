@@ -191,7 +191,7 @@ export function createRunner({ root, core }) {
         }
         const steps = Object.fromEntries(Object.entries(visit.steps).filter(([, op]) => op.status === 'ok').map(([id, op]) => [id, op.outputs]));
         const decisions = readonly({ inputs: visit.inputs, outputs, steps, evidence: control?.evidence ?? null, history: state.transitions });
-        const edge = selectTransition(workflow.edges, visit.key, decisions, control?.target);
+        const edge = selectTransition(workflow.edges, visit.key, decisions, control !== null);
         if (!control) { visit.outputs = outputs; state.path.push(visit.id); }
         try {
           if (edge.to === '$end') {

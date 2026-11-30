@@ -196,9 +196,9 @@ export function compileAssembly(declarations) {
   return result;
 }
 
-export function selectTransition(edges, current, context, reworkTarget) {
-  const event = reworkTarget === undefined ? 'accepted' : 'rework';
-  const candidates = edges.filter(e => e.from === current && (e.on ?? 'accepted') === event && (event !== 'rework' || e.to === reworkTarget));
+export function selectTransition(edges, current, context, isRework = false) {
+  const event = isRework ? 'rework' : 'accepted';
+  const candidates = edges.filter(e => e.from === current && (e.on ?? 'accepted') === event);
   const matches = candidates.filter(e => {
     if (!e.when) return false;
     try {
