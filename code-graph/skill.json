@@ -1,8 +1,11 @@
 {
   "name": "code-graph",
   "order": 8,
-  "requires": [
-    "workflow"
-  ],
-  "optional": []
+  "requires": [],
+  "optional": [],
+  "capability": {
+    "module": "capability.mjs",
+    "statusKey": "codegraph",
+    "standalone": { "visibleToAgent": true, "intent": "查代码影响面、调用方、MQ、定时任务和表引用" }
+  }
 }

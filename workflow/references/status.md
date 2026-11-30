@@ -1,5 +1,9 @@
 # `/workflow status` 输出
 
+独立工具目录来自 `resolve.mjs tools`（亦即 `status.standalone`）。列表只包含当前环境已发布的独立 Skill。
+
+先运行 `node <skills>/workflow/scripts/flow.mjs list` 查看项目中的代码流程，再用 `show --id <运行id>` 查看本轮节点、实际挂载顺序、等待对象及最近一次转移。启动与答复命令见[运行协议](graph-runner.md)。以下分支阶段和需求产物视图也适用于旧运行。
+
 复用开工时 `resolve.mjs status` 的输出，并运行 `node <skills>/workflow/scripts/artifacts.mjs`（当前分支的产物进度），`artifacts.mjs` 的 `execution` 给出当前运行、历史、阶段、已完成步骤、waiting_for、reason 和完成时间；没有运行时说明暂无可恢复状态，不根据文档齐全推断已完成。前者按 capabilities.md 读取本轮能力快照，展示 ready / blockers，再展示画像、wiki 配置、DocNexus（含缺失模板）、代码图谱、数据库连接（只给连接名、driver、是否只读，不含凭据），再据此填写下表。wiki MCP 脚本探测不到，需你自己看当前环境有没有 wiki 相关工具。
 
 ```

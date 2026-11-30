@@ -1,645 +1,427 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>workflow-run 架构</title>
-<meta name="claude:viewport-fit-sides" content="cover">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@500;600;700&family=Noto+Sans+SC:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap">
-<style>
-/* Layout: 单栏长页（正文约 68ch，图示放宽到 1040px）；与 full-install.html 同一套色板和字体 */
-:root {
-  --bg: #f5f7f6;
-  --surface: #ffffff;
-  --ink: #18221f;
-  --muted: #5b6965;
-  --line: #d9e1de;
-  --accent: #0d6b62;
-  --accent-soft: #e0efec;
-  --warn: #9a5b00;
-  --warn-soft: #fbf0dc;
-  --code-bg: #eef2f1;
-  --term-bg: #14201d;
-  --term-fg: #d6e6e1;
-  --term-dim: #7f9a93;
-  --term-ok: #7fd1b9;
-  --f-display: "Instrument Sans", "Noto Sans SC", system-ui, sans-serif;
-  --f-body: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
-  --f-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --bg: #101715; --surface: #172220; --ink: #e2ebe8; --muted: #93a6a0; --line: #2a3835;
-    --accent: #5cc4b2; --accent-soft: #19332f; --warn: #e3a64a; --warn-soft: #2e2414;
-    --code-bg: #1d2a27; --term-bg: #0a100e; --term-fg: #d6e6e1; --term-dim: #6f8a83; --term-ok: #7fd1b9;
-    color-scheme: dark;
-  }
-}
-:root[data-theme="dark"] {
-  --bg: #101715; --surface: #172220; --ink: #e2ebe8; --muted: #93a6a0; --line: #2a3835;
-  --accent: #5cc4b2; --accent-soft: #19332f; --warn: #e3a64a; --warn-soft: #2e2414;
-  --code-bg: #1d2a27; --term-bg: #0a100e; --term-fg: #d6e6e1; --term-dim: #6f8a83; --term-ok: #7fd1b9;
-  color-scheme: dark;
-}
-
-* { box-sizing: border-box; }
-body {
-  margin: 0;
-  background: var(--bg); color: var(--ink);
-  font-family: var(--f-body); font-size: 15.5px; line-height: 1.75;
-  padding-left: max(16px, env(safe-area-inset-left, 0px));
-  padding-right: max(16px, env(safe-area-inset-right, 0px));
-}
-.wrap { max-width: 1040px; margin: 0 auto; padding-block: 56px 96px; }
-.prose { max-width: 700px; }
-a { color: var(--accent); }
-code { font-family: var(--f-mono); font-size: .86em; background: var(--code-bg); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
-p { margin: 0 0 12px; }
-strong { font-weight: 700; }
-ul { margin: 0 0 12px; padding-left: 1.3em; }
-li { margin: 3px 0; }
-
-/* Hero */
-header.hero { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 48px; align-items: end; padding-bottom: 40px; border-bottom: 1px solid var(--line); }
-.eyebrow { font-family: var(--f-mono); font-size: 12.5px; color: var(--accent); margin-bottom: 14px; }
-h1 { font-family: var(--f-display); font-size: clamp(32px, 5.4vw, 50px); line-height: 1.12; margin: 0 0 18px; letter-spacing: -.015em; text-wrap: balance; }
-.lede { color: var(--muted); font-size: 17px; margin: 0; max-width: 34em; }
-.term { background: var(--term-bg); color: var(--term-fg); border-radius: 10px; padding: 18px 20px; font-family: var(--f-mono); font-size: 13px; line-height: 1.7; overflow-x: auto; min-width: 0; }
-.term .p { color: var(--term-dim); user-select: none; }
-.term .ok { color: var(--term-ok); }
-.term .dim { color: var(--term-dim); }
-.term pre { margin: 0; white-space: pre; }
-.facts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 22px; }
-.fact { font-family: var(--f-mono); font-size: 12.5px; padding: 3px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); }
-
-/* Sections */
-section { padding-top: 64px; }
-.kicker { font-family: var(--f-mono); font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--accent); margin-bottom: 8px; }
-h2 { font-family: var(--f-display); font-size: clamp(23px, 3.2vw, 30px); line-height: 1.25; margin: 0 0 14px; text-wrap: balance; letter-spacing: -.01em; }
-h3 { font-size: 16px; margin: 0 0 6px; }
-.sub { color: var(--muted); }
-
-/* 痛点对照 */
-.contrast { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; margin-top: 24px; }
-.contrast > div { background: var(--surface); padding: 20px 20px 18px; min-width: 0; }
-.contrast .was { color: var(--muted); font-size: 14px; margin-bottom: 10px; }
-.contrast .was::before { content: "以前 · "; font-family: var(--f-mono); font-size: 12px; color: var(--warn); }
-.contrast .now { font-size: 14.5px; }
-.contrast .now::before { content: "现在 · "; font-family: var(--f-mono); font-size: 12px; color: var(--accent); }
-
-/* 架构图 */
-.arch { margin-top: 28px; display: grid; grid-template-columns: minmax(0, 1fr) 210px; gap: 16px; }
-.stack { display: grid; gap: 10px; min-width: 0; }
-.layer { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 16px; align-items: stretch; }
-.layer .tag { font-family: var(--f-display); font-weight: 600; font-size: 14px; padding-top: 12px; }
-.layer .tag small { display: block; font-family: var(--f-body); font-weight: 400; font-size: 12.5px; color: var(--muted); line-height: 1.5; margin-top: 2px; }
-.cells { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); min-width: 0; }
-.cell { font-size: 13.5px; padding: 7px 11px; border-radius: 7px; background: var(--code-bg); line-height: 1.4; }
-.cell b { font-family: var(--f-mono); font-weight: 500; font-size: 12.5px; display: block; }
-.cell span { color: var(--muted); font-size: 12.5px; }
-.layer.agent .cells { background: transparent; border-style: dashed; }
-.layer.agent .cell { background: transparent; border: 1px solid var(--line); }
-.layer.core .cells { border-color: var(--accent); background: var(--accent-soft); }
-.layer.core .cell { background: var(--surface); }
-.layer.flow .cells { border-color: var(--accent); background: var(--accent-soft); }
-.layer.flow .cell { background: var(--surface); }
-.layer.view .cells { border-color: var(--line); background: var(--surface); }
-.layer.view .cell { background: var(--warn-soft); }
-.layer.out .cells { background: var(--term-bg); border-color: var(--term-bg); }
-.layer.out .cell { background: transparent; color: var(--term-fg); font-family: var(--f-mono); font-size: 12.5px; padding: 4px 6px; }
-.layer.out .cell span { color: var(--term-dim); font-family: var(--f-body); }
-.side { border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; background: var(--surface); font-size: 13.5px; align-self: stretch; display: grid; align-content: start; gap: 10px; min-width: 0; }
-.side h3 { font-family: var(--f-display); font-size: 14px; margin: 0; }
-.side p { margin: 0; color: var(--muted); }
-.side code { font-size: 12px; }
-
-/* dev 流程 */
-.flow { margin-top: 26px; overflow-x: auto; padding-bottom: 6px; }
-.flow ol { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(9, minmax(104px, 1fr)); gap: 0; min-width: 940px; counter-reset: none; }
-.flow li { margin: 0; padding: 0 10px 0 0; position: relative; }
-.flow li::after { content: ""; position: absolute; left: 34px; right: 0; top: 13px; border-top: 1px solid var(--line); }
-.flow li:last-child::after { display: none; }
-.flow .code { position: relative; z-index: 1; display: inline-block; font-family: var(--f-mono); font-size: 12px; font-weight: 500; padding: 3px 7px; border-radius: 6px; background: var(--surface); border: 1px solid var(--line); }
-.flow li.gate .code { background: var(--accent); border-color: var(--accent); color: var(--bg); }
-.flow .name { font-weight: 700; font-size: 14px; margin-top: 10px; }
-.flow .what { color: var(--muted); font-size: 12.5px; line-height: 1.55; margin-top: 4px; }
-.flow .art { display: inline-block; margin-top: 5px; font-family: var(--f-mono); font-size: 10.5px; padding: 1px 5px; border-radius: 5px; background: var(--accent-soft); color: var(--accent); }
-.legend { display: flex; flex-wrap: wrap; gap: 16px; font-size: 13px; color: var(--muted); margin-top: 14px; }
-.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; background: var(--accent); margin-right: 6px; vertical-align: -1px; }
-.sizes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 22px; }
-.size { border-top: 2px solid var(--line); padding-top: 10px; min-width: 0; }
-.size .s { font-family: var(--f-mono); font-size: 13px; color: var(--accent); }
-.size p { font-size: 14px; margin: 4px 0 0; }
-
-/* 设计原则 */
-.principles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 40px; margin-top: 26px; }
-.principles > div { min-width: 0; }
-.principles h3 { font-family: var(--f-display); font-size: 16.5px; }
-.principles p { color: var(--muted); font-size: 14.5px; margin: 0; }
-
-/* 表格 */
-.tbl { overflow-x: auto; margin-top: 22px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
-table { border-collapse: collapse; width: 100%; font-size: 14px; min-width: 620px; }
-th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
-th { font-family: var(--f-display); font-weight: 600; font-size: 13px; color: var(--muted); }
-tr:last-child td { border-bottom: 0; }
-td:first-child { font-family: var(--f-mono); font-size: 13px; white-space: nowrap; }
-.pill { display: inline-block; font-family: var(--f-mono); font-size: 11.5px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
-.pill.req { border-color: var(--accent); color: var(--accent); }
-
-/* 产物 + 闭环 */
-.two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 32px; margin-top: 24px; align-items: start; }
-.two > div { min-width: 0; }
-.tree { background: var(--term-bg); color: var(--term-fg); border-radius: 10px; padding: 16px 18px; font-family: var(--f-mono); font-size: 12.5px; line-height: 1.75; overflow-x: auto; }
-.tree pre { margin: 0; white-space: pre; }
-.tree .c { color: var(--term-dim); }
-.loop { display: grid; gap: 0; }
-.loop .step { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 12px; padding-bottom: 16px; position: relative; }
-.loop .step::before { content: ""; position: absolute; left: 12px; top: 26px; bottom: 0; border-left: 1px solid var(--line); }
-.loop .step:last-child::before { display: none; }
-.loop .dot { width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--accent); color: var(--accent); font-family: var(--f-mono); font-size: 12px; display: grid; place-items: center; background: var(--bg); position: relative; }
-.loop .step p { margin: 2px 0 0; font-size: 14px; color: var(--muted); }
-.loop .step b { font-size: 14.5px; }
-.callout { border-left: 3px solid var(--warn); background: var(--warn-soft); padding: 12px 16px; border-radius: 0 8px 8px 0; font-size: 14.5px; margin-top: 18px; }
-
-/* 收尾 */
-.cta { margin-top: 72px; padding: 32px; border-radius: 14px; background: var(--accent-soft); display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; align-items: center; }
-.cta h2 { margin-bottom: 8px; }
-.cta p { margin: 0; color: var(--muted); }
-.copy { font-family: var(--f-body); font-size: 12.5px; border: 1px solid var(--term-dim); background: transparent; color: var(--term-fg); border-radius: 6px; padding: 3px 10px; cursor: pointer; margin-top: 10px; }
-.copy:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-footer { margin-top: 40px; font-size: 13px; color: var(--muted); }
-
-@media (max-width: 820px) {
-  header.hero, .two, .cta { grid-template-columns: minmax(0, 1fr); gap: 28px; }
-  .arch { grid-template-columns: minmax(0, 1fr); }
-  .contrast { grid-template-columns: minmax(0, 1fr); }
-  .principles { grid-template-columns: minmax(0, 1fr); }
-  .sizes { grid-template-columns: minmax(0, 1fr); }
-  .layer { grid-template-columns: minmax(0, 1fr); gap: 6px; }
-  .layer .tag { padding-top: 0; }
-  .layer .tag small { display: inline; margin-left: 8px; }
-  .cta { padding: 22px; }
-}
-@media (prefers-reduced-motion: no-preference) {
-  .copy { transition: background .15s; }
-}
-</style>
-</head>
-<body>
-<div class="wrap">
-
-<header class="hero">
-  <div>
-    <div class="eyebrow">@rowansenne/workflow-run · 0.32.0 · 2026-11-02</div>
-    <h1>让 AI 编程代理按团队的规矩干活</h1>
-    <p class="lede">一套装进项目里的 Agent Skills：从需求澄清、开发、测试、自审到技术方案和上线方案，每一步怎么做、做到什么程度、哪些事必须先问人，都写成团队共享的规则和脚本，随代码一起提交。</p>
-    <div class="facts">
-      <span class="fact">9 个 skill</span>
-      <span class="fact">5 种代理环境</span>
-      <span class="fact">一条命令安装</span>
-      <span class="fact">产物与状态在本地</span>
-    </div>
-  </div>
-  <div class="term" aria-label="安装示例">
-<pre><span class="p">$ </span>npx @rowansenne/workflow-run@latest --with-codegraph
-<span class="dim">? 选择环境（回车 = 全部）</span>
-<span class="ok">✔</span> .agents/skills/  <span class="dim">单一来源</span>
-<span class="ok">✔</span> .claude/skills/ → 软链接
-<span class="ok">✔</span> DocNexus 运行环境 <span class="dim">.docnexus/</span> · 知识输出 <span class="dim">workflow-run/docnexus/</span>
-<span class="ok">✔</span> CodeGraph 索引   <span class="dim">.codegraph/</span>
-<span class="dim"># 然后在代理里：</span>
-<span class="p">› </span>/workflow profile
-<span class="p">› </span>/dev 给订单列表加导出接口</pre>
-  </div>
-</header>
-
-<section>
-  <div class="kicker">为什么做</div>
-  <h2>同一个代理，换个人用、换个模型，结果就不一样</h2>
-  <div class="prose">
-    <p>代理很会写代码，但它不知道你们的主分支叫什么、构建命令是什么、哪些改动上线前要列配置清单，也不知道团队上次在哪里踩过坑。每个人各写各的提示词，产出的格式和质量就各不相同。workflow-run 把这些放进项目里，所有人、所有代理读的是同一份。</p>
-  </div>
-  <div class="contrast">
-    <div>
-      <div class="was">每人一套提示词，交付格式靠自觉</div>
-      <div class="now">dev、审查、文档各有固定流程和模板，产物落在同一个需求目录</div>
-    </div>
-    <div>
-      <div class="was">代理自己猜构建命令、凭类名猜表结构</div>
-      <div class="now">项目画像记录构建与测试命令；表结构以只读查库的结果为准</div>
-    </div>
-    <div>
-      <div class="was">改完说「测试通过」，没人知道跑没跑</div>
-      <div class="now">每条验收标准对应到测试或操作；没验证的写明原因</div>
-    </div>
-  </div>
-</section>
-
-<section>
-  <div class="kicker">整体架构</div>
-  <h2>安装分发独立，流程、命令、共享核心与能力工具协作</h2>
-  <div class="prose">
-    <p>宿主代理读取 skill 规则、判断任务并调用脚本；workflow-run 不提供常驻的 Agent 调度服务。工作流命令将共享的路径、数据模型、读取和状态写入交给 <code>workflow/lib</code>，数据库、wiki、Nacos 等能力的执行留在各自目录。</p>
-    <p>下图按职责分区，每次请求只经过需要的部分。dev 仅在实际调用 <code>/dev</code> / <code>$dev</code>、点选 skill 或明确要求完整开发工作流时启动；普通分析、修改、测试、提交和推送直接处理。<code>nacos-config</code> 可独立查询，也可在开发或审查中提供配置证据。</p>
-  </div>
-  <div class="arch">
-    <div class="stack">
-      <div class="layer agent">
-        <div class="tag">代理 · 用户<small>你在用的工具</small></div>
-        <div class="cells">
-          <div class="cell">Claude Code</div><div class="cell">Codex CLI</div><div class="cell">Qwen Code</div><div class="cell">豆包办公</div><div class="cell">WorkBuddy</div>
-        </div>
-      </div>
-      <div class="layer view">
-        <div class="tag">用户 view<small>只读页面，回看下面的数据</small></div>
-        <div class="cells">
-          <div class="cell"><b>view.mjs</b><span>按需求浏览产物，生成静态页面（/workflow view）</span></div>
-          <div class="cell"><b>docnexus view</b><span>本地只读浏览知识库，Ctrl+C 停止</span></div>
-          <div class="cell"><b>report.mjs</b><span>效果报告，只读统计产物</span></div>
-        </div>
-      </div>
-      <div class="layer flow">
-        <div class="tag">流程型 skill<small>SKILL.md + references：按阶段读取规则</small></div>
-        <div class="cells">
-          <div class="cell"><b>workflow</b><span>入口路由、能力探测</span></div>
-          <div class="cell"><b>dev</b><span>需求 → 交付</span></div>
-          <div class="cell"><b>project-review</b><span>代码审查</span></div>
-          <div class="cell"><b>create-tech-md-doc</b><span>技术方案</span></div>
-          <div class="cell"><b>create-release-md-doc</b><span>上线方案</span></div>
-        </div>
-      </div>
-      <div class="layer">
-        <div class="tag">命令脚本<small>workflow/scripts · 确定性命令</small></div>
-        <div class="cells">
-          <div class="cell"><b>resolve.mjs</b><span>模板来源、能力状态</span></div>
-          <div class="cell"><b>requirement.mjs</b><span>需求绑定与派生索引维护</span></div>
-          <div class="cell"><b>run.mjs</b><span>运行状态与恢复</span></div>
-          <div class="cell"><b>artifact.mjs</b><span>产物收尾、中断恢复与安全取消</span></div>
-          <div class="cell"><b>review-handoff.mjs</b><span>审查交接与结构化结果</span></div>
-          <div class="cell"><b>review-scope.mjs</b><span>审查范围与分批</span></div>
-          <div class="cell"><b>tables.mjs</b><span>改动涉及的表</span></div>
-          <div class="cell"><b>lint-doc.mjs</b><span>文档自检</span></div>
-          <div class="cell"><b>pr-desc.mjs</b><span>PR 描述汇总</span></div>
-          <div class="cell"><b>feedback.mjs</b><span>运行反馈</span></div>
-          <div class="cell"><b>template · locate · knowledge · …</b><span>模板、样例定位、知识检索等</span></div>
-        </div>
-      </div>
-      <div class="layer core">
-        <div class="tag">共享核心<small>workflow/lib · 一份定义，读快照、写带锁</small></div>
-        <div class="cells">
-          <div class="cell"><b>capabilities</b><span>必装组件门槛、可选增强通道</span></div>
-          <div class="cell"><b>project</b><span>布局、路径、画像、环境</span></div>
-          <div class="cell"><b>document-model</b><span>标题、章节、表格解析（纯模型，无 I/O）</span></div>
-          <div class="cell"><b>artifact-model</b><span>产物类型与元信息解析（纯模型，无 I/O）</span></div>
-          <div class="cell"><b>requirement-read</b><span>需求目录与元信息读取</span></div>
-          <div class="cell"><b>workspace-read</b><span>工作区／Git 统一快照，一次命令读一遍</span></div>
-          <div class="cell"><b>requirements</b><span>绑定与派生索引；正式发布由 finalize 负责</span></div>
-          <div class="cell"><b>runs</b><span>运行阶段、revision、完成校验</span></div>
-          <div class="cell"><b>run-gates</b><span>方案、验证、审查与交付门禁</span></div>
-          <div class="cell"><b>code-snapshot</b><span>代码内容摘要与证据有效性</span></div>
-          <div class="cell"><b>artifact-finalize</b><span>发布、归档、索引与可恢复收尾</span></div>
-          <div class="cell"><b>path-match</b><span>审查与代码证据共用的范围匹配</span></div>
-          <div class="cell"><b>review-scope</b><span>审查范围、跳过规则、风险分类与分批</span></div>
-          <div class="cell"><b>meta-store</b><span>写锁与原子替换</span></div>
-        </div>
-      </div>
-      <div class="layer">
-        <div class="tag">能力型 skill<small>按任务调用；执行与凭据在各自目录</small></div>
-        <div class="cells">
-          <div class="cell"><b>code-graph</b><span>影响面、调用入口、MQ、定时任务</span></div>
-          <div class="cell"><b>database-query</b><span>只读查库、脱敏</span></div>
-          <div class="cell"><b>md-to-wiki</b><span>发布到 Confluence</span></div>
-          <div class="cell"><b>nacos-config</b><span>独立只读远程配置、参数与开关</span></div>
-        </div>
-      </div>
-      <div class="layer out">
-        <div class="tag">数据与运行环境<small>产物、状态、知识与工具内部文件分开</small></div>
-        <div class="cells">
-          <div class="cell">workflow/profile.json <span>项目事实；本机覆盖在 profile.local.json</span></div>
-          <div class="cell">.docnexus/ · .codegraph/ <span>DocNexus 运行环境 · 本机代码索引</span></div>
-          <div class="cell">workflow-run/docs/requirements/ <span>需求产物 + meta.json（分支、运行状态、版本）</span></div>
-          <div class="cell">workflow-run/docnexus/ <span>团队知识库</span></div>
-          <div class="cell">workflow-run/feedback/ <span>运行反馈</span></div>
-          <div class="cell">workflow-run/other/ <span>聊天辅助产物，不进正式需求统计</span></div>
-          <div class="cell">workflow-run/tmp/ <span>写锁与临时文件，git 忽略</span></div>
-        </div>
-      </div>
-    </div>
-    <aside class="side">
-      <h3>安装器 <code>bin/</code></h3>
-      <p>和运行流程分开：负责安装、升级、卸载、自检，不参与开发。</p>
-      <p><code>bin/skills.mjs</code> 从各目录的 <code>skill.json</code> 自动发现 skills，读取依赖、用户文件、模板和知识分类；<code>package.json.files</code> 控制 npm 包内容。<code>workflow/lib</code> 随 workflow skill 安装。</p>
-      <p>共享核心不反向依赖命令脚本、纯模型不做 I/O——这条边界写进了测试，违反会直接跑挂。安装器自己的环境探测也用 <code>lib/project</code>，不另写一份。</p>
-      <p>升级只换分发文件；项目画像、数据库、wiki 和 Nacos 本机配置保留不动，手改过的文件先备份。默认单一来源 + 相对软链接，也支持 <code>--copy</code>。</p>
-      <p>DocNexus 在安装环节必装，哪怕只选 Nacos；Nacos 读取脚本没有 workflow / DocNexus 运行依赖。DocNexus 自带 skills 不计入本包的 9 个。</p>
-      <p><code>npx @rowansenne/workflow-run@latest doctor</code> 检查链接、画像、凭据是否被忽略、数据库能否只读连上。</p>
-    </aside>
-  </div>
-</section>
-
-<section id="calls">
-  <div class="kicker">调用与状态</div>
-  <h2>完整流程记录证据，独立查询按需读取</h2>
-  <div class="two">
-    <div>
-      <h3>开发 / 审查路径</h3>
-      <div class="tree"><pre>宿主代理 → dev / project-review
-  → workflow/scripts 命令
-  → workflow/lib：门禁、代码证据、状态
-  → workflow-run：Markdown + meta.json
-  ↳ 按需调用图谱、数据库、wiki、Nacos</pre></div>
-      <p class="sub" style="margin-top:12px">完整 dev 的方案批准绑定正文版本，验证和审查绑定执行前代码快照，交付选择绑定本轮报告。artifact 收尾登记待办后发布、归档、更新索引；中断可 resume 或 abort。S 快速通道不绑定需求、不建运行、不落盘。</p>
-    </div>
-    <div>
-      <h3>Nacos 独立路径</h3>
-      <div class="tree"><pre>宿主代理 → nacos-config
-  → inspect：仅查看本地配置候选
-  → 明确环境、Namespace / Group / Data ID
-  → get：鉴权 + 只读 HTTP 获取
-  → 脱敏属性 + 来源、读取时间、摘要</pre></div>
-      <p class="sub" style="margin-top:12px">不创建需求、运行或原文缓存，不改数据库连接。仅配置 GET 与登录 POST；多个环境不猜选。结果是单个配置快照，不代表 Spring 合并、灰度与刷新后的运行时最终值。</p>
-    </div>
-  </div>
-  <div class="callout"><code>meta.json</code> 保存绑定、版本索引、runs 与收尾待办，Markdown 保存正文和发布 / 沉淀引用。<code>view</code> / <code>report</code> 只读取快照；文件存在不等于运行完成。<code>lib</code> 不反向依赖 <code>scripts</code>，纯模型不做 I/O。实现细节见 <a href="../workflow/references/architecture.md">内部模块边界</a>。</div>
-</section>
-
-<section>
-  <div class="kicker">主线：dev</div>
-  <h2>一个需求从描述到交付，人只在关键处拍板</h2>
-  <div class="prose">
-    <p>用户实际调用 <code>/dev &lt;需求&gt;</code>、<code>/dev --bug &lt;现象&gt;</code>、<code>$dev</code>，或明确要求 dev / 完整开发工作流后才进入。事实代理自己查（代码、表结构、远程配置、PRD、历史沉淀），决定交给人（业务规则、取舍、范围）。</p>
-    <p>Codex 元数据关闭隐式调用；其他环境也由入口规则和项目说明约束。讨论命令、发现旧运行、要求分析或提交代码都不启动新流程。已授权任务可按保存阶段续接，当前独立操作不重做前置步骤或自行推进阶段。</p>
-  </div>
-  <div class="flow">
-    <ol>
-      <li><span class="code">Step 0</span><div class="name">前置检查</div><div class="what">读画像，先确定工作分支，再问清需求名（给不出就不开始）与工作区里已有的改动归谁，跑一次基线</div></li>
-      <li><span class="code">F1</span><div class="name">理解需求</div><div class="what">拉 PRD，召回以往的约定和坑，列初版验收标准</div></li>
-      <li class="gate"><span class="code">F2</span><div class="name">业务核对与调研</div><div class="what">先落业务场景清单，与产品逐轮核对；明确后结合场景调研代码与数据<br><span class="art">clarification.md</span></div></li>
-      <li class="gate"><span class="code">F3</span><div class="name">需求澄清</div><div class="what">基于已确认场景澄清可行性、接口兼容、数据与权限等技术约束；先收尾需求文档，再请用户确认正式版本；确认后进入 F4<br><span class="art">requirement.md</span></div></li>
-      <li class="gate"><span class="code">F4</span><div class="name">方案</div><div class="what">需求明确后引用需求版本，写实现设计、实施和验证计划（S / M 简版）；涉及 HTTP 改动时列接口验证场景，M / L 确认后实现<br><span class="art">plan.md</span></div></li>
-      <li><span class="code">F5</span><div class="name">实现</div><div class="what">贴合现有写法，不顺手重构；SQL 只写脚本不执行</div></li>
-      <li class="gate"><span class="code">F6</span><div class="name">验证</div><div class="what">先相关测试再全量；HTTP 接口改动补接口层测试，覆盖正常、适用的参数错误与权限场景；绑定执行前快照，按 AC 记录结果，缺环境写未验证；交验证结果并等用户确认，再进 F7。返工时先停在 F5 等确认，再重新验证</div></li>
-      <li class="gate"><span class="code">F7</span><div class="name">审查</div><div class="what">用户选择子 agent 审查、当前 agent 审查或跳过；主 agent 将结果或跳过决定写入 review.md，再等用户选择修复或交付<br><span class="art">review.md</span></div></li>
-      <li class="gate"><span class="code">F8</span><div class="name">交付</div><div class="what">用户选择交付后才生成交付说明；提交、PR 先问，沉淀有值得记的内容才问<br><span class="art">delivery.md</span></div></li>
-    </ol>
-  </div>
-  <div class="legend"><span><i></i>需要人确认的节点</span><span><b>正式产物落盘</b>：F2 <code>clarification.md</code>（业务核对）→ F3 <code>requirement.md</code> → F4 <code>plan.md</code> → F7 <code>review.md</code> → F8 <code>delivery.md</code>（选择交付后）；S 快速通道不落任何产物</span><span>缺陷修复走 B1 收集现象 → B2 复现 → B3 定位根因并生成 <code>requirement.md</code> → B4 追加 <code>plan.md</code> → B5 审查与交付（<code>review.md</code> / <code>delivery.md</code>）</span></div>
-  <div class="callout">
-    <b>F3 前先核对业务场景，再澄清技术约束</b>
-    <p>输出待确认清单 → 用户与产品核对、完善 PRD → 带回答复或新版 PRD → 更新原清单并追加新问题。每轮保留 Q 编号与已确认项，汇总「已确认 / 仍待确认 / 本轮新增」和 PRD 调整建议；仍有未定业务项就留在 F2，继续这个循环。</p>
-    <p>业务场景明确后，完成 F2 现状调研，再进入 F3 核对系统能力、接口、数据、兼容性等技术约束；技术限制改变业务场景时回 F2 找产品确认。业务与技术均明确后，收尾 <code>requirement.md</code>、进入 F4 写实现方案。没有业务待确认项且用户未要求清单时可省清单，沿用快速通道判定。</p>
-    <span class="sub">清单按 <code>clarification-template.md</code> 生成，经 finalize 发布到同一需求目录；每轮归档旧版，等待时保存 waiting_user，新会话恢复同一运行继续。清单发布不代表 F2 调研或 F3 技术澄清已完成；清单关注角色、操作场景、业务规则、范围和验收。</span>
-  </div>
-  <div class="sizes">
-    <div class="size"><div class="s">S · 快速通道</div><p>≤3 个文件，不碰接口、表、配置、权限、资金，无 F2 / F3 已确认的业务决定，本次未发布正式清单且未创建完整运行。已有清单或运行继续完整流程；符合资格时走不走由用户选：同意则编译、测试照常，审查在当前会话做；不绑定需求、不落产物文件（连方案也不写），一次对话交付并注明「未询问」。</p></div>
-    <div class="size"><div class="s">M</div><p>改接口、配置项、少量字段，或涉及权限、资金。先确认需求理解，再确认落盘的简要方案。</p></div>
-    <div class="size"><div class="s">L</div><p>新模块、跨服务、数据迁移。写完整方案文档落盘，确认后再写代码，之后可生成正式技术方案。</p></div>
-  </div>
-</section>
-
-<section>
-  <div class="kicker">设计取舍</div>
-  <h2>几条贯穿所有 skill 的约定</h2>
-  <div class="principles">
-    <div>
-      <h3>项目事实只写一处</h3>
-      <p>主分支、构建和测试命令、配置中心、发布平台、开发环境配置（<code>toolchain</code>：JDK / Maven / Node 的位置）都在 <code>workflow/profile.json</code>。模板里不写死任何公司或项目的约定，换个项目只改画像；个人机器不同的部分写进不提交的 <code>profile.local.json</code> 覆盖。</p>
-      <p>技术方案遵循 DocNexus 团队模板，保留说明和带标题代码块，不重复添加 Wiki 页面标题。分支、生成时间等机器元信息放在文件头隐藏注释中，供正式落盘与查询读取，Wiki 正文不展示；旧可见元信息仍兼容。事实自检显式指定 <code>--facts --diff &lt;main&gt;...&lt;dev&gt;</code>。</p>
-    </div>
-    <div>
-      <h3>能用脚本就不靠模型</h3>
-      <p>模板该取哪份、产物写到哪、改动涉及哪些表、文档缺了哪节，都由脚本给出 JSON 结果。命令在 bash、zsh、PowerShell 里写法一样。</p>
-    </div>
-    <div>
-      <h3>开工统一选择能力</h3>
-      <p>工作流开工快照检查必装 DocNexus，并选择 CodeGraph、数据库和 wiki 通道。Nacos 由独立 skill 按需读取，尚未纳入集中状态探测；<code>config_center: nacos</code> 只说明项目类型，不代表连接已验证。</p>
-    </div>
-    <div>
-      <h3>按任务授权执行写操作</h3>
-      <p>提交、推送、发布 wiki、写知识库按流程取得授权；数据库默认只读，可写连接也须明确同意后执行写语句。Nacos skill 仅提供读取；安装器按安装请求接入所需依赖。</p>
-    </div>
-    <div>
-      <h3>一份文件，五个环境</h3>
-      <p>默认在 <code>.agents/skills/</code> 装一份，其他环境逐 skill 建相对链接；<code>--copy</code> 可改为各装一份。规则可共享，连接和本机依赖不提交；生效模板保存在 DocNexus。</p>
-    </div>
-    <div>
-      <h3>结论要有出处</h3>
-      <p>关于现有代码的结论指向真实文件和行号；审查发现要写出触发条件，严重级别的发现按用户选择独立复核、自行复核或记为待确认。</p>
-    </div>
-  </div>
-</section>
-
-<section>
-  <div class="kicker">9 个 skill</div>
-  <h2>按需安装，依赖自动带上</h2>
-  <div class="prose"><p><code>--skills dev</code> 会一起装上它必需的 <code>workflow</code> 和 <code>project-review</code>；可选协作没装时跳过对应增强。<code>--skills nacos-config</code> 无其他 skill 依赖；安装器仍接入必装 DocNexus。</p></div>
-  <div class="tbl">
-    <table>
-      <thead><tr><th>skill</th><th>做什么</th><th>依赖</th></tr></thead>
-      <tbody>
-        <tr><td>workflow</td><td>入口：按请求路由到对应 skill；维护项目画像；<code>status</code> 检查各能力是否可用</td><td><span class="pill">无</span></td></tr>
-        <tr><td>dev</td><td>功能开发与缺陷修复，从需求澄清到交付说明</td><td><span class="pill req">workflow</span> <span class="pill req">project-review</span></td></tr>
-        <tr><td>project-review</td><td>审分支或未提交改动：14 维度清单、影响面、发现复核、复审对比</td><td><span class="pill req">workflow</span></td></tr>
-        <tr><td>code-graph</td><td>基于 CodeGraph：改动影响到的接口、MQ 消费者、定时任务、测试、SQL 和表</td><td><span class="pill req">workflow</span></td></tr>
-        <tr><td>database-query</td><td>会话级只读查询，拦截写语句、自动 LIMIT、敏感字段脱敏</td><td><span class="pill req">workflow</span></td></tr>
-        <tr><td>nacos-config</td><td>从 application / bootstrap 定位连接，按需只读获取配置、参数与开关；可被 dev / project-review 调用</td><td><span class="pill">无</span></td></tr>
-        <tr><td>create-tech-md-doc</td><td>从分支 diff 按团队模板生成技术方案</td><td><span class="pill req">workflow</span></td></tr>
-        <tr><td>create-release-md-doc</td><td>从分支 diff 生成上线方案，自动引用同分支的技术方案和交付说明</td><td><span class="pill req">workflow</span></td></tr>
-        <tr><td>md-to-wiki</td><td>把 md 转成 Confluence 格式并发布；未配置时不启动</td><td><span class="pill req">workflow</span></td></tr>
-      </tbody>
-    </table>
-  </div>
-</section>
-
-<section>
-  <div class="kicker">常用命令</div>
-  <h2>日常就两类输入：代理里说需求，终端里管安装</h2>
-  <div class="prose">
-    <p>开发、审查、出文档在代理对话中输入；安装、升级、自检在业务项目根的终端执行。以下示例与 README 和专题文档一致，分支、路径、连接、日期和页面 ID 按项目替换。</p>
-  </div>
-  <div class="tbl">
-    <table>
-      <thead><tr><th>代理对话示例</th><th>用途</th></tr></thead>
-      <tbody>
-        <tr><td><code>/workflow</code></td><td>查看能力地图</td></tr>
-        <tr><td><code>/workflow profile</code></td><td>初始化项目画像</td></tr>
-        <tr><td><code>/workflow status</code></td><td>检查能力与当前流程进度</td></tr>
-        <tr><td><code>/workflow resume</code></td><td>续接当前分支流程（有多个运行时可追加运行 ID）</td></tr>
-        <tr><td><code>/workflow report</code></td><td>查看效果报告</td></tr>
-        <tr><td><code>/workflow view</code></td><td>浏览需求产物</td></tr>
-        <tr><td><code>/workflow template clarification 增加场景优先级</code></td><td>修改业务场景清单模板</td></tr>
-        <tr><td><code>/workflow template plan 补充 HTTP 接口验证场景</code></td><td>修改实现方案模板</td></tr>
-        <tr><td><code>/dev 订单导出支持按渠道筛选</code></td><td>功能开发</td></tr>
-        <tr><td><code>/dev --bug 导出订单时重复返回数据</code></td><td>缺陷修复</td></tr>
-        <tr><td><code>用 project-review 审查当前分支相对 main 的改动</code></td><td>分支审查</td></tr>
-        <tr><td><code>用 project-review 快审当前未提交的改动</code></td><td>工作区快审</td></tr>
-        <tr><td><code>/create-tech-md-doc feature/order-export main --prd 123456</code></td><td>技术方案</td></tr>
-        <tr><td><code>/create-release-md-doc feature/order-export main</code></td><td>上线方案（自动查找同分支已有技术方案）</td></tr>
-        <tr><td><code>/md-to-wiki &quot;技术方案.md&quot; 123456 --validate-only</code></td><td>wiki 校验</td></tr>
-        <tr><td><code>/md-to-wiki &quot;技术方案.md&quot; 123456</code></td><td>wiki 发布（需要已配置 wiki 和已有目标页面）</td></tr>
-        <tr><td><code>用 database-query 查询 test 连接：SELECT id, status FROM orders LIMIT 10</code></td><td>只读查库</td></tr>
-        <tr><td><code>用 code-graph 查看 OrderService.exportOrders 从哪些接口或任务进入</code></td><td>调用入口分析</td></tr>
-        <tr><td><code>用 nacos-config 读取测试环境 order-test.yaml 中的 order.timeout</code></td><td>Nacos 参数查询</td></tr>
-      </tbody>
-    </table>
-  </div>
-  <p class="sub" style="margin-top:10px">没有固定参数格式的能力直接用自然语言指定 skill 和目标。模板别名：<code>clarification</code>、<code>requirement</code>、<code>plan</code>、<code>delivery</code>、<code>review</code>、<code>checklist</code>、<code>tech</code>、<code>release</code>。技术 / 上线方案须提供两个分支；wiki 发布须已配置连接并有目标页面。</p>
-  <div class="tbl">
-    <table>
-      <thead><tr><th>终端命令示例（业务项目根）</th><th>用途</th></tr></thead>
-      <tbody>
-        <tr><td><code>npx @rowansenne/workflow-run@latest init --envs codex --yes --skip-db</code></td><td>安装或重装；首次安装段落已给出省略 init 的写法</td></tr>
-        <tr><td><code>npx @rowansenne/workflow-run@latest upgrade</code></td><td>按安装清单升级 skills，保留用户配置，手改的 skill 文件先备份；自动补入新增模板</td></tr>
-        <tr><td><code>npx @rowansenne/workflow-run@latest doctor --offline</code></td><td>本地自检；去掉 --offline 时另测数据库连通性</td></tr>
-        <tr><td><code>npx @rowansenne/workflow-run@latest uninstall</code></td><td>按安装清单卸载，保留用户产物并备份用户配置</td></tr>
-        <tr><td><code>npx @rowansenne/workflow-run@latest seed-templates</code></td><td>补导入缺失的默认模板，不覆盖已有模板</td></tr>
-        <tr><td><code>npx @rowansenne/workflow-run@latest report --since 2026-10-01 --all-branches --json</code></td><td>统计指定日期起、工作区及所有本地分支中的产物</td></tr>
-        <tr><td><code>npx @rowansenne/workflow-run@latest feedback --json</code></td><td>汇总运行反馈</td></tr>
-        <tr><td><code>npx @rowansenne/workflow-run@latest view --open</code></td><td>生成并打开本地文档视图</td></tr>
-        <tr><td><code>npx @rowansenne/workflow-run@latest docs-repo git@git.example.com:team/team-docs.git --project order-service</code></td><td>接入团队文档仓库；省略仓库地址时显示当前状态</td></tr>
-        <tr><td><code>npx @rowansenne/workflow-run@latest --with-codegraph</code></td><td>交互选择代理环境、配置数据库，并接入可选 CodeGraph；DocNexus 自动安装，无需额外指定 --with-docnexus</td></tr>
-        <tr><td><code>npx @rowansenne/workflow-run@latest upgrade --with-docnexus</code></td><td>额外更新 DocNexus 依赖；更新前阅读旧布局清理说明</td></tr>
-        <tr><td><code>npx @rowansenne/workflow-run@latest seed-templates --update</code></td><td>补入模板，并更新未定制的旧默认模板</td></tr>
-        <tr><td><code>npx @rowansenne/workflow-run@latest seed-templates --diff</code></td><td>只读查看团队定制模板与新默认模板的差异，供手动合并</td></tr>
-        <tr><td><code>npx @rowansenne/workflow-run@latest view --out workflow-run/tmp/docs.html</code></td><td>指定文档视图输出路径</td></tr>
-        <tr><td><code>node .agents/skills/workflow/scripts/docnexus.mjs view</code></td><td>打开知识库的本地只读浏览服务，Ctrl+C 停止</td></tr>
-        <tr><td><code>npx @rowansenne/workflow-run@latest --help</code></td><td>查看全部命令和参数</td></tr>
-        <tr><td><code>npx @rowansenne/workflow-run@latest --version</code></td><td>查看当前包版本</td></tr>
-      </tbody>
-    </table>
-  </div>
-  <p class="sub" style="margin-top:10px">非交互安装要同时指定 <code>--envs</code> 和 <code>--yes</code>；没有数据库连接时加 <code>--skip-db</code>。<code>--with-docnexus</code> 用于强制更新 DocNexus，默认缺失即安装。安装参数见 <a href="installation.md#子命令">安装与升级</a>，代理示例见 <a href="workflows.md#代理命令示例">工作流与命令</a>；DocNexus 更新前先读 <a href="integrations.md#破坏性更新旧布局强制清理">旧布局清理说明</a>。</p>
-  <p class="sub" style="margin-top:10px">skill 内部还有 <code>resolve.mjs</code>、<code>requirement.mjs</code>、<code>review-scope.mjs</code>、<code>template.mjs</code>、<code>locate.mjs</code> 等脚本，由各流程调用，详见 <a href="workflows.md#脚本化的规则">脚本说明</a>。</p>
-</section>
-
-<section>
-  <div class="kicker">连接配置</div>
-  <h2>各能力维护连接，配置检查与远端验证分开</h2>
-  <div class="prose">
-    <p>默认在 <code>.agents/skills/</code> 维护连接，其他环境通过相对软链接复用；<code>--copy</code> 时各份独立。数据库、wiki 与可选 Nacos 本机连接均已加入 <code>.gitignore</code>，重装保留。配置存在只说明可以尝试连接，网络与鉴权仍由实际请求验证。</p>
-  </div>
-  <div class="two">
-    <div>
-      <h3>数据库连接 · <code>database-query/config.json</code></h3>
-      <p>安装时交互生成第一个连接，之后直接编辑文件增加连接（安装时用 <code>--skip-db</code> 跳过的，重跑补配即可；已有的 <code>.codex/database-query/config.json</code> 会自动迁移）。驱动支持 MySQL / MariaDB / PostgreSQL（走本机 <code>mysql</code> / <code>psql</code> 客户端）：</p>
-      <div class="tree" aria-label="数据库配置示例">
-<pre>{
-  "default_connection": "dev",
-  "connections": {
-    "dev": {
-      "driver": "mysql",
-      "host": "127.0.0.1", "port": 3306,
-      "database": "app",
-      "user": "app_ro",
-      "password_env": "APP_DEV_DB_PASSWORD",
-      "readonly": true
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="workflow-run 当前工作树的全局架构、流程挂载、独立 Skill、文档模板和运行数据。">
+  <title>workflow-run 全局架构</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --paper: #faf9f5;
+      --white: #fffefa;
+      --ink: #152d27;
+      --muted: #4c625a;
+      --line: #d3dbd1;
+      --green: #156750;
+      --green-bg: #e8f2ea;
+      --rust: #8e401e;
+      --rust-bg: #fbefe2;
+      --mono: "IBM Plex Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+      --sans: "Inter", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
     }
-  },
-  "mask_columns": ["id_card", "phone"]
-}</pre>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--paper); color: var(--ink); font: 1rem/1.7 var(--sans); }
+    h1, h2, h3, h4, p, ul, ol, dl, dd, figure { margin: 0; }
+    h1, h2, h3, h4 { line-height: 1.25; }
+    code, .mono { font-family: var(--mono); font-size: .9em; overflow-wrap: anywhere; }
+    code { font-variant-ligatures: none; }
+    a { color: var(--green); text-decoration-thickness: .08em; text-underline-offset: .24em; }
+    a:hover { text-decoration-thickness: .15em; }
+    :focus-visible { outline: 3px solid #b14d18; outline-offset: 4px; }
+    [id] { scroll-margin-block-start: 1.5rem; }
+    .wrap { inline-size: min(100% - 3rem, 72rem); margin-inline: auto; }
+    .skip { position: absolute; inset: .5rem auto auto .5rem; z-index: 2; padding: .5rem 1rem; background: white; transform: translateY(-180%); }
+    .skip:focus { transform: none; }
+    .top { border-block-end: 1px solid var(--line); }
+    .top .wrap, .brand, nav, .section-name, .doclinks, .board-heading, .legend, .board-meta {
+      display: flex; align-items: center; flex-wrap: wrap; gap: .65rem 1rem;
+    }
+    .top .wrap { min-block-size: 3.7rem; justify-content: space-between; padding-block: .55rem; }
+    .brand { gap: .65rem; font: 700 1.02rem/1.3 var(--mono); text-decoration: none; color: var(--ink); }
+    .brand-mark { display: grid; grid-template-columns: repeat(2, .44rem); gap: 3px; transform: rotate(-3deg); }
+    .brand-mark i { block-size: .44rem; background: var(--green); border-radius: 1px; }
+    .brand-mark i:last-child { border: 1px solid var(--green); background: none; }
+    nav { gap: .1rem 1.15rem; }
+    nav a { color: var(--muted); font-size: .85rem; font-weight: 600; text-decoration: none; padding-block: .3rem; }
+    nav a:hover { text-decoration: underline; }
+    .intro { display: grid; grid-template-columns: minmax(0, 1.18fr) minmax(0, 1fr); align-items: end; gap: 1.2rem 3rem; padding-block: clamp(2rem, 1.6rem + 2vw, 3.9rem) 1.55rem; }
+    .meta, .mini { font-family: var(--mono), var(--sans); font-size: .76rem; letter-spacing: .045em; }
+    .meta { color: var(--muted); }
+    .intro h1 { font-size: clamp(2.55rem, 1.65rem + 3.8vw, 5.45rem); letter-spacing: -.045em; margin-block: .5rem .1rem; }
+    .intro .lead { color: var(--muted); max-inline-size: 32rem; padding-block-end: .25rem; }
+    .numbers { display: flex; gap: .65rem 1.6rem; flex-wrap: wrap; padding-block: .85rem 1.45rem; }
+    .numbers a { display: flex; align-items: baseline; gap: .42rem; text-decoration: none; color: var(--muted); font-size: .85rem; }
+    .numbers a:hover { text-decoration: underline; }
+    .numbers b { font: 600 1.35rem/1 var(--mono); color: var(--green); }
+    .board {
+      --wire: #98cfac;
+      border-radius: .85rem; padding: clamp(1rem, .55rem + 2.1vw, 2.3rem);
+      background-color: #142f28; color: #f2f7ed;
+      background-image: radial-gradient(#365345 .7px, transparent .9px); background-size: 16px 16px;
+      container: board / inline-size;
+    }
+    .board-heading { justify-content: space-between; }
+    .board h2 { font-size: clamp(1.35rem, 1.05rem + 1vw, 1.85rem); letter-spacing: -.025em; }
+    .legend { gap: .35rem 1rem; list-style: none; padding: 0; color: #d6e4d7; font-size: .78rem; }
+    .legend li { display: inline-flex; align-items: center; gap: .45rem; }
+    .swatch { inline-size: 1.5rem; border-block-start: 2px solid var(--wire); }
+    .swatch.agent { border-block-start: 2px dashed #e4ad7e; }
+    .origin { margin: 1.5rem auto 0; inline-size: fit-content; padding: .35rem 1.2rem; border-radius: 2rem; border: 1px solid #759386; background: #1c392f; font-weight: 650; font-size: .91rem; }
+    .fork { display: grid; grid-template-columns: 1fr 1fr; inline-size: 50%; block-size: 1.05rem; margin-inline: auto; }
+    .fork::before, .fork::after { content: ""; border-block-start: 1px solid var(--wire); align-self: end; block-size: .55rem; }
+    .fork::before { border-inline-start: 1px solid var(--wire); }
+    .fork::after { border-block-start: 1px dashed #e4ad7e; border-inline-end: 1px dashed #e4ad7e; }
+    .origin::after { content: ""; position: absolute; inset: 100% auto auto 50%; block-size: .55rem; border-inline-start: 1px solid #abd2b6; }
+    .origin { position: relative; }
+    .lanes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .lane { padding-inline: clamp(.25rem, 2.3vw, 2rem); }
+    .port, .map-unit, .sink { text-align: center; }
+    .port { font-size: .83rem; color: #deebdd; padding-block: .25rem; }
+    .port b { color: #b7e5c4; margin-inline-end: .34rem; }
+    .lane.agent { --wire: #e4ad7e; }
+    .lane.agent .port b { color: #ffd3a6; }
+    .wire { display: block; position: relative; inline-size: 0; block-size: 1rem; border-inline-start: 1px solid var(--wire); margin-inline: auto; }
+    .wire::after { content: ""; position: absolute; inset: auto auto 1px -3.5px; inline-size: 5px; block-size: 5px; border-inline-end: 1px solid var(--wire); border-block-end: 1px solid var(--wire); transform: rotate(45deg); }
+    .lane.agent .wire { border-inline-start-style: dashed; }
+    .map-unit { display: block; padding: .8rem .7rem; background: #244637; border: 1px solid #75ab88; border-radius: .45rem; text-decoration: none; color: #f2f7ed; }
+    .lane.agent .map-unit { background: #3c392d; border: 1px dashed #d5a678; }
+    .map-unit strong { display: block; font-size: clamp(1.1rem, .94rem + .6vw, 1.45rem); }
+    .map-unit span { display: block; color: #dce7d9; font-size: .84rem; margin-block-start: .15rem; }
+    .lane.agent .map-unit span { color: #f3e1cf; }
+    .map-unit:hover strong { text-decoration: underline; }
+    .sink { font-size: .8rem; color: #dbe7d9; }
+    .board-meta { justify-content: center; gap: .3rem .8rem; margin-block-start: 1.3rem; padding-block-start: .8rem; border-block-start: 1px solid #426052; font-size: .82rem; color: #dbe7d9; }
+    .board-meta b { color: #fff; }
+    .block { padding-block: clamp(2.7rem, 2rem + 2.4vw, 4.9rem); border-block-end: 1px solid var(--line); }
+    .section-name { justify-content: space-between; align-items: baseline; margin-block-end: 1.15rem; }
+    .section-name h2 { font-size: clamp(1.55rem, 1.26rem + 1.35vw, 2.45rem); letter-spacing: -.034em; }
+    .section-name > .mono { color: var(--muted); font-size: .8rem; }
+    .summary { max-inline-size: 57rem; color: var(--muted); margin-block: -.35rem 1.35rem; }
+    .pair, .trio { display: grid; gap: .9rem; }
+    .pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .trio { grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); }
+    .tile { border: 1px solid var(--line); border-radius: .5rem; padding: 1.1rem 1.25rem; background: var(--white); }
+    .tile h3, .subhead { font-size: 1.1rem; }
+    .tile > p { font-size: .91rem; color: var(--muted); margin-block-start: .45rem; }
+    .subhead { margin-block: 1.5rem .7rem; }
+    .doclinks { gap: .4rem 1rem; margin-block-start: .95rem; font-size: .8rem; }
+    .route { padding: 1.1rem 1.3rem; margin-block: .85rem; border: 1px solid var(--line); border-inline-start: .25rem solid var(--green); background: var(--white); border-radius: .4rem; container: route / inline-size; }
+    .route h3 { font-size: 1.1rem; }
+    .route h3 code { font-weight: 500; color: var(--green); padding-inline-start: .5rem; }
+    .track { --count: 8; display: grid; grid-template-columns: repeat(var(--count), minmax(0, 1fr)); gap: 1rem; list-style: none; padding: 0; margin-block: .9rem; }
+    .track.bug { --count: 5; }
+    .track li { display: grid; align-content: center; text-align: center; position: relative; min-inline-size: 0; padding: .48rem .15rem; line-height: 1.45; border: 1px solid #c9ded0; border-radius: .25rem; background: var(--green-bg); }
+    .track li + li::before { content: "→"; position: absolute; inline-size: 1rem; inset: 50% 100% auto auto; transform: translateY(-50%); color: var(--green); font: .9rem/1 var(--mono); }
+    .track code { color: var(--green); font-weight: 700; font-size: .76rem; }
+    .track span { font-size: .87rem; font-weight: 650; }
+    .return-title { margin-block: .85rem .45rem; color: var(--muted); font-size: .82rem; }
+    .backedges { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: .6rem 1.1rem; }
+    .backedges > div { border-inline-start: 2px dotted #76a18b; padding-inline-start: .6rem; }
+    .backedges dt { color: var(--green); font-weight: 700; font-size: .9rem; }
+    .backedges dd { color: var(--muted); font-size: .84rem; }
+    .caption { margin-block-start: .85rem; color: var(--muted); font-size: .88rem; }
+    .intake { background: #eef3ec; border: 1px solid #cbdaca; padding: 1.15rem clamp(.9rem, 2.5vw, 1.75rem); border-radius: .5rem; container: intake / inline-size; }
+    .intake h3 { font-size: 1.13rem; }
+    .dependency { display: grid; grid-template-columns: minmax(0, 1.8fr) 2rem minmax(0, 1fr); align-items: center; margin-block: 1rem; }
+    .feeds { display: grid; gap: .65rem; }
+    .feed { display: grid; grid-template-columns: minmax(0, 1fr) 1.3rem minmax(0, 1fr); align-items: center; }
+    .arrow { color: var(--green); text-align: center; }
+    .step, .join { border-radius: .35rem; padding: .6rem .75rem; border: 1px solid #c3d7c8; background: var(--white); }
+    .step strong, .join strong { display: block; font-size: .95rem; }
+    .step strong span { display: inline-block; }
+    .step small, .join small { display: block; color: var(--muted); font-size: .79rem; }
+    .step.service { border-style: dashed; }
+    .join { background: #214e3e; color: #fff; border-color: #214e3e; }
+    .join small { color: #e0ecdf; }
+    .merge { position: relative; align-self: stretch; }
+    .merge::before { content: ""; position: absolute; inset: 23% 50% 23% 0; border-block: 1px solid var(--green); border-inline-end: 1px solid var(--green); }
+    .merge::after { content: "→"; position: absolute; inset: 50% 0 auto 50%; transform: translateY(-50%); color: var(--green); font: 1rem/1 var(--mono); }
+    .intake figcaption { color: var(--muted); font-size: .88rem; max-inline-size: 60rem; }
+    .scope-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: .8rem; }
+    .scope-list > div { padding: .8rem 1rem; border-inline-start: 2px solid #86b39a; background: var(--white); }
+    .scope-list dt { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .6rem; font-weight: 700; }
+    .scope-list dt code { color: var(--green); font-size: .82rem; }
+    .scope-list dd { color: var(--muted); font-size: .88rem; margin-block-start: .35rem; }
+    .catalog { margin-block-start: 1rem; }
+    .catalog-row { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.55fr) minmax(0, .8fr); gap: .4rem 1rem; align-items: baseline; padding: .65rem .6rem; border-block-end: 1px solid var(--line); }
+    .catalog-row:nth-child(even) { background: var(--white); }
+    .catalog dt { font: 600 .87rem/1.6 var(--mono); overflow-wrap: anywhere; }
+    .catalog dd { color: var(--muted); font-size: .9rem; }
+    .catalog .kind { justify-self: start; color: var(--rust); font-size: .81rem; font-weight: 650; }
+    .catalog .kind.connected { color: var(--green); }
+    .note { padding: .8rem 1rem; border-inline-start: 3px solid var(--rust); margin-block-start: 1.1rem; background: var(--rust-bg); font-size: .91rem; color: #5c3c2a; }
+    .template-chain, .levels { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1.15rem; padding: 0; list-style: none; margin-block: 1rem; }
+    .template-chain li, .levels li { position: relative; padding: .8rem .95rem; border-block-start: 2px solid #b77951; background: var(--rust-bg); }
+    .levels li { border-color: #4d8e70; background: var(--green-bg); }
+    .template-chain li + li::before, .levels li + li::before { content: "→"; position: absolute; inset: 50% 100% auto auto; inline-size: 1.15rem; text-align: center; transform: translateY(-50%); color: var(--rust); }
+    .levels li + li::before { color: var(--green); }
+    .template-chain strong, .levels strong { display: block; font-size: .96rem; }
+    .levels small { color: var(--muted); font-size: .8rem; }
+    .template-chain p { margin-block-start: .3rem; color: #634a39; font-size: .85rem; }
+    .storage { border-block-start: 1px solid var(--line); }
+    .storage > div { display: grid; grid-template-columns: minmax(0, .95fr) minmax(0, 1.4fr); gap: .2rem 1.5rem; padding-block: .6rem; border-block-end: 1px solid var(--line); }
+    .storage dt { font-weight: 600; }
+    .storage dd { color: var(--muted); font-size: .9rem; }
+    .protocol { margin-block-start: 1rem; padding: .85rem 1rem; border: 1px solid var(--line); border-radius: .4rem; }
+    summary { cursor: pointer; font-weight: 650; }
+    .protocol p { color: var(--muted); font-size: .9rem; margin-block-start: .55rem; }
+    footer { padding-block: 1.5rem 2.4rem; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: .4rem 1rem; color: var(--muted); font-size: .82rem; }
+    footer .doclinks { margin: 0; }
+    @container board (max-width: 36rem) {
+      .board-heading { align-items: start; }
+      .lanes { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+      .fork, .origin::after { display: none; }
+      .origin { margin-block: 1.1rem .6rem; }
+      .lane { padding: .65rem 0 0 .75rem; border-inline-start: 2px solid var(--wire); }
+      .lane.agent { border-inline-start-style: dashed; }
+    }
+    @container route (max-width: 48rem) {
+      .track { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .45rem .75rem; }
+      .track li + li::before { inline-size: .75rem; font-size: .72rem; }
+      .track li:nth-child(4n + 1)::before { content: none; }
+      .track.bug { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+      .track.bug li:nth-child(5)::before { content: "→"; }
+    }
+    @container route (max-width: 29rem) {
+      .track, .track.bug { grid-template-columns: minmax(0, 1fr); gap: .55rem; }
+      .track li { grid-template-columns: 2.5rem 1fr; text-align: start; padding: .35rem .8rem; }
+      .track li + li::before, .track li:nth-child(4n + 1):not(:first-child)::before, .track.bug li:nth-child(5)::before { content: "↓"; inset: auto auto 100% 1rem; block-size: .55rem; transform: none; font-size: .65rem; }
+    }
+    @container intake (max-width: 37rem) {
+      .dependency { grid-template-columns: minmax(0, 1fr); }
+      .merge { block-size: 1.3rem; text-align: center; }
+      .merge::before { display: none; }
+      .merge::after { content: "↓"; inset: 50% auto auto 50%; transform: translate(-50%, -50%); }
+    }
+    @media (max-width: 46rem) {
+      .wrap { inline-size: min(100% - 1.75rem, 72rem); }
+      .intro, .pair, .storage > div { grid-template-columns: minmax(0, 1fr); }
+      .intro { gap: .65rem; }
+      .top .wrap { gap: .2rem .8rem; }
+      nav { gap: .05rem .85rem; }
+      .catalog-row { grid-template-columns: minmax(0, 1fr) auto; gap: .2rem .6rem; }
+      .catalog .kind { grid-column: 2; grid-row: 1; }
+      .catalog .desc { grid-column: 1 / -1; }
+      .template-chain, .levels { grid-template-columns: minmax(0, 1fr); gap: .8rem; }
+      .template-chain li + li::before, .levels li + li::before { content: "↓"; inset: auto auto 100% 1rem; block-size: .8rem; transform: none; line-height: .85rem; }
+    }
+    @media (max-width: 32rem) {
+      .numbers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem .8rem; }
+    }
+    @media print {
+      @page { margin: 12mm; }
+      body { background: white; font-size: 10pt; }
+      .wrap { inline-size: 100%; }
+      nav, .skip, footer, .doclinks { display: none; }
+      .top .wrap { min-block-size: auto; }
+      .intro, .block { padding-block: 1rem; }
+      h2, h3, summary { break-after: avoid; }
+      .board, .route, .tile, .intake, .scope-list > div, .catalog-row, .storage > div, .template-chain li { break-inside: avoid; }
+      .board, .route, .intake, .template-chain, .scope-list, .levels { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+    }
+  </style>
+</head>
+<body id="top">
+  <a class="skip" href="#main">跳到正文</a>
+  <header class="top">
+    <div class="wrap">
+      <a class="brand" href="#top"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>workflow-run</a>
+      <nav aria-label="章节导航">
+        <a href="#calls">全局图</a><a href="#mounts">挂载协议</a><a href="#routes">流程</a><a href="#f1">F1 实例</a><a href="#skills">Skill</a><a href="#templates">模板</a><a href="#state">运行数据</a>
+      </nav>
+    </div>
+  </header>
+  <main id="main" class="wrap">
+    <header class="intro">
+      <div>
+        <p class="meta">工作树默认装配 · <time datetime="2026-11-29">2026.11.29</time></p>
+        <h1>全局架构</h1>
       </div>
-      <ul>
-        <li><strong>只读是默认</strong>：<code>readonly</code> 为 true 或缺省都按只读处理，写语句在会话层直接拦截；只有显式 <code>"readonly": false</code> 的连接才允许写，而且要你点名用那个连接。</li>
-        <li><strong>密码不进对话</strong>：按 <code>password_env</code> 指向的环境变量 → <code>DB_PASSWORD</code> → <code>password</code> 字段的顺序取，推荐用环境变量。</li>
-        <li><code>mask_columns</code>（顶层或单连接，正则数组）追加脱敏列；手机号、证件号、银行卡等默认已打码。</li>
-        <li><code>npx @rowansenne/workflow-run@latest doctor</code> 会试连一次验证配置（<code>--offline</code> 跳过连通性测试）。</li>
-      </ul>
+      <p class="lead">核心挂载流程，流程挂载节点，节点挂载执行步骤。Nacos、数据库和代码图谱各自提供一份能力单元，独立入口和共享挂载可以同时使用。</p>
+    </header>
+    <div class="numbers" aria-label="默认装配规模">
+      <a href="#routes"><b>2</b> 条内置流程</a><a href="#routes"><b>13</b> 个节点位置</a><a href="#shared"><b>3</b> 项共享能力</a><a href="#skills"><b>9</b> 个随包 Skill</a>
     </div>
-    <div>
-      <h3>wiki 连接 · <code>md-to-wiki/wiki-config.json</code></h3>
-      <p>安装后默认 <code>enabled: false</code>，不配置就不启动。按环境分两种情况：</p>
-      <p><strong>没装 wiki MCP</strong> —— 填 <code>enabled: true</code> + <code>base_url</code> + <code>api_token</code>（Confluence 的个人访问令牌）和 <code>username</code>，发布与 PRD 拉取走 REST 通道：</p>
-      <div class="tree" aria-label="wiki 配置示例">
-<pre>{
-  "enabled": true,
-  "wiki": {
-    "base_url": "https://wiki.example.com",
-    "username": "me@example.com",
-    "api_token": "‹Confluence PAT›",
-    "remote_url": ""
-  }
-}</pre>
+
+    <figure id="calls" class="board" aria-labelledby="map-title">
+      <div class="board-heading">
+        <h2 id="map-title">全局调用图</h2>
+        <ul class="legend" aria-label="图例">
+          <li><span class="swatch" aria-hidden="true"></span>代码调度</li>
+          <li><span class="swatch agent" aria-hidden="true"></span>代理按需调用</li>
+        </ul>
       </div>
-      <ul>
-        <li><strong>已装 wiki MCP</strong>（如 Claude Code 里配了 <code>wiki-mcp</code>，工具名形如 <code>mcp__wiki-mcp__get_page</code>）：skill 自动优先走 MCP 通道，REST 字段可以不填；<code>mcp_server</code> 默认 <code>wiki-mcp</code>，<code>remote_url</code> 可选记录远程 MCP 地址。</li>
-        <li>两种都配了：有 MCP 工具就用 MCP，没有再走 REST。</li>
-      </ul>
-      <div class="callout">wiki 未配置时 md-to-wiki 直接不启动；技术 / 上线方案的 <code>--prd</code> 增强自动回退纯 diff 流程，文档生成主流程不受影响。dev 拉 PRD 用同一套判定。</div>
-    </div>
-  </div>
-  <h3 style="margin-top:28px">Nacos · 优先复用 application / bootstrap</h3>
-  <p>不强制填写第二份连接。<code>inspect</code> 列出本地候选，明确环境后，<code>get</code> 从所选文件解析 Nacos 参数与占位符。也可自行创建 <code>nacos-config/config.json</code>，用 <code>--conn test</code> 选择命名连接，密码 / token 仅通过环境变量引用。详情见 <a href="../nacos-config/references/connection.md">连接格式与协议</a>。</p>
-  <div class="tree"><pre>node .agents/skills/nacos-config/scripts/config.mjs inspect
-node .agents/skills/nacos-config/scripts/config.mjs get --file src/main/resources/bootstrap.yml --file src/main/resources/application-test.yml --data-id order-test.yaml --key order.timeout</pre></div>
-  <p class="sub" style="margin-top:12px">支持 JSON / YAML / properties；首次解析 YAML 若缺依赖，在该 skill 目录运行 npm 安装。默认使用 Nacos 1.x / 2.x 的兼容 API，也可显式选择 2.x API 或 3.x Client API。<code>/workflow status</code> 与 <code>doctor</code> 均不测试 Nacos 远端连通性；doctor 会检查本机连接文件的忽略规则。</p>
-  <div class="callout">本页对应 0.32.0，包含技术方案隐藏元信息、带标题代码宏、HTTP 接口验证规则、F2 业务核对与 F3 技术澄清流程；dev 工作流仅在用户显式要求时启动。</div>
-</section>
-
-<section>
-  <div class="kicker">产物与知识</div>
-  <h2>正式文档按需求归档，好的经验会回到下一次开发</h2>
-  <div class="two">
-    <div>
-      <div class="tree" aria-label="需求目录结构">
-<pre>workflow-run/docs/requirements/
-└── 订单导出/                <span class="c"># 需求名由你定</span>
-    └── order-service/       <span class="c"># 项目名，跨服务各占一层</span>
-        ├── meta.json        <span class="c"># 分支、运行状态、版本、wiki、沉淀记录</span>
-        ├── clarification.md <span class="c"># 业务场景清单（F2 / B3，多轮反馈、版本归档）</span>
-        ├── requirement.md   <span class="c"># 需求文档（F3 / B3；目标、范围、AC 验收与澄清决定）</span>
-        ├── plan.md          <span class="c"># 方案（F4；非快速通道都写。缺陷修复在 B4 追加「修复方案」节）</span>
-        ├── delivery.md      <span class="c"># 交付说明（F8 / B5，选择交付后）</span>
-        ├── review.md        <span class="c"># 审查报告（F7 / B5，每轮）</span>
-        ├── tech-doc.md      <span class="c"># 技术方案（create-tech-md-doc）</span>
-        └── release-doc.md   <span class="c"># 上线方案（create-release-md-doc）</span></pre>
+      <div class="origin">用户请求或程序调用</div>
+      <div class="fork" aria-hidden="true"></div>
+      <div class="lanes">
+        <div class="lane">
+          <div class="port"><b>流程入口</b> <code>/dev</code> · <code>flow</code> CLI · <code>.flows</code> API</div>
+          <span class="wire" aria-hidden="true"></span>
+          <a class="map-unit" href="#mounts"><strong>核心运行器</strong><span>装配流程 → 进入节点 → 调度执行步骤</span></a>
+          <span class="wire" aria-hidden="true"></span>
+          <div class="sink">记录本次运行、调用结果、节点出口与文档版本</div>
+        </div>
+        <div class="lane agent">
+          <div class="port"><b>代理入口</b> 专项 Skill · <code>/workflow</code> 管理子命令</div>
+          <span class="wire" aria-hidden="true"></span>
+          <a class="map-unit" href="#skills"><strong>其他未挂载能力与独立 Skill</strong><span>通过已公开的工具 Skill 查询，也可独立进入审查和文档维护</span></a>
+          <span class="wire" aria-hidden="true"></span>
+          <div class="sink">返回查询证据、生成文档，或更新已确认的团队模板</div>
+        </div>
       </div>
-      <p class="sub" style="margin-top:12px;font-size:14px">可以随代码提交，也可以把 <code>workflow-run/</code> 整个换成团队的独立文档仓库，多个服务共用，目录结构不变。<code>npx @rowansenne/workflow-run@latest view</code> 生成本地页面按需求浏览。</p>
-      <p class="sub" style="margin-top:12px;font-size:14px">业务场景清单与需求文档是两个独立正式产物。需要清单时，在 F2 / B3 初判规模、选择完整流程并 bind、start；每轮从草稿 finalize 为 <code>clarification.md</code>，更新原问题答复和状态、追加新问题与反馈记录，保留编号并归档旧版，纳入视图、统计与 PR 引用。F3 / B3 完成技术澄清后，<code>requirement.md</code> 引用清单及版本，汇总有效业务决定与技术约束。</p>
-    </div>
-    <div class="loop">
-      <div class="step"><div class="dot">1</div><div><b>开工前召回</b><p>dev 和审查先查 DocNexus 里以往的开发约定、技术方案和反复出现的审查问题。</p></div></div>
-      <div class="step"><div class="dot">2</div><div><b>过程中引用</b><p>用上的知识在产物里写明出处 <code>workflow-run/docnexus/library/&lt;path&gt;</code>。</p></div></div>
-      <div class="step"><div class="dot">3</div><div><b>交付时沉淀</b><p>交付里有值得记的内容才问：已确认的决定、新约定、缺陷根因；没有就跳过，元信息行写「无需沉淀」。同主题的更新原文，不重复新建。</p></div></div>
-      <div class="step"><div class="dot">4</div><div><b>下次被召回</b><p>审查沉淀的问题模式，会在下一次 dev 开工时被列出来。</p></div></div>
-      <div class="callout">写入知识库每次都要你同意；没有值得沉淀的内容时不问。DocNexus 是必装组件，不可用时先修复，不降级。</div>
-      <p class="sub" style="margin-top:12px;font-size:14px">想直接翻知识库：在项目根运行 <code>node .agents/skills/workflow/scripts/docnexus.mjs view</code>，会起一个本地只读的文档浏览服务并打印访问地址，<code>Ctrl+C</code> 停止。加 <code>--port 8080</code> 可指定端口，不加则随机。</p>
-    </div>
-  </div>
-</section>
+      <figcaption class="board-meta"><b>两条路径如何协作</b><span>以 Nacos 为例，两条路径共用同一查询实现。代理可从独立入口查询，节点也可通过共享名称调用并记录本轮证据。</span></figcaption>
+    </figure>
 
-<section>
-  <div class="kicker">持续改进</div>
-  <h2>skill 自己也按数据迭代</h2>
-  <div class="prose">
-    <p>dev 和 project-review 每跑完一次，静默记一行过程数据到 <code>workflow-run/feedback/&lt;用户&gt;.jsonl</code>：提问了几轮、用户纠正过几次理解、跳过了哪些步骤、哪条规则读不懂或做不到。只记过程，不记代码和业务名词，也不额外打扰用户。</p>
-    <p>团队用两三周后，<code>npx @rowansenne/workflow-run@latest feedback</code> 按 skill 和章节汇总，据此精简或修正规则、发新版本；各项目升级时清掉旧版本的记录，从新版本重新收集。结果类数据（审查发现、修复率、沉淀率）则由 <code>npx @rowansenne/workflow-run@latest report</code> 命令从产物里统计。</p>
-  </div>
-</section>
+    <section class="block" id="mounts" aria-labelledby="mounts-title">
+      <div class="section-name"><h2 id="mounts-title">核心如何组装流程</h2><span class="mono">core → workflow → node → step</span></div>
+      <p class="summary">核心定义挂载协议。内置流程和项目扩展都以 JavaScript 模块装配。CLI 默认查找项目的 <code>workflow-run/assembly.mjs</code>，缺省时加载内置声明。项目可替换模块、调整依赖或另挂一条流程。</p>
+      <ol class="levels" aria-label="从核心到 F1 执行步骤的挂载关系">
+        <li><strong>项目核心</strong><small>挂载流程，共享 DocNexus 知识查询</small></li>
+        <li><strong>流程 · <code>feature</code></strong><small>挂载 F1–F8，共享需求评审规则</small></li>
+        <li><strong>节点 · <code>F1</code></strong><small>挂载四个执行步骤，共享本轮术语表</small></li>
+        <li><strong>执行步骤 · <code>understand</code></strong><small>按输入调用可见能力，交回需求草案</small></li>
+      </ol>
+      <div class="trio">
+        <article class="tile"><h3>普通挂载</h3><p>核心在 <code>workflows</code> 注册流程。流程通过 <code>entry</code>、<code>nodes</code> 和 <code>transitions</code> 决定入口与出口。每个节点声明目标、输入输出、<code>steps</code> 和验收函数 <code>accept</code>。</p></article>
+        <article class="tile"><h3>共享能力挂载</h3><p>在核心、流程或节点的 <code>shared</code> 中登记 <code>{ id, use }</code>。步骤可用 <code>uses</code> 提前校验可见性，再在需要时用 <code>ctx.call(名称, 输入)</code> 调用。调用次数由步骤决定。</p></article>
+        <article class="tile"><h3>事件挂载</h3><p>核心或流程的 <code>hooks</code> 订阅事件。内置 <code>preflight</code> 随 <code>run.start</code> 执行一次，检查项目目录并记录分支和能力快照，缺少本流程声明的启动依赖时暂停。<code>entryLog</code> 随 <code>node.enter</code> 在每次进入节点时执行。</p></article>
+      </div>
+      <details class="protocol">
+        <summary>装配与执行时分别校验什么</summary>
+        <p><code>assembly.mjs</code> 校验标识、输入输出契约、节点可达性和步骤依赖。节点位置用 <code>from</code> 绑定输入、<code>expose</code> 导出结果。节点内按数据来源和 <code>after</code> 排序，就绪步骤先比 <code>order</code> 再比标识。步骤依赖必须无环。</p>
+        <p><code>runner.mjs</code> 执行步骤条件 <code>when</code>、验收和出口选择。<code>operations.mjs</code> 调用模块、校验回执并保存共享调用。模块以代码声明 <code>id / inputs / outputs / run</code>，需要等待时提供恢复逻辑。</p>
+      </details>
+      <p class="doclinks"><a href="../workflow/core/assembly.mjs">装配实现</a><a href="../workflow/core/runner.mjs">流程运行器</a><a href="../workflow/core/operations.mjs">操作与共享调用</a><a href="workflow-node-plugin-architecture.md">挂载协议设计</a></p>
+    </section>
 
-<div class="cta">
-  <div>
-    <h2>在项目根试一下</h2>
-    <p>推荐全量安装，同时接入 DocNexus 文档库和 CodeGraph 代码图谱，需要 Node.js 22.13 及以上。装完运行 <code>/workflow profile</code> 填项目画像，再用 <code>/dev</code> 提一个小需求。分步说明见 <a href="full-install.html">图文教程</a>。</p>
-  </div>
-  <div class="term">
-<pre id="cmd"><span class="p">$ </span>npx @rowansenne/workflow-run@latest --with-codegraph</pre>
-    <button class="copy" id="copy-btn" type="button">复制命令</button>
-  </div>
-</div>
+    <section class="block" id="routes" aria-labelledby="routes-title">
+      <div class="section-name"><h2 id="routes-title">两条内置流程</h2><span class="mono">workflow/flows/index.mjs</span></div>
+      <p class="summary">每次运行只有一个活动节点。节点验收通过后，运行器按本轮结果选择一条合法出口。节点步骤也可以携带原因和证据请求返工。流程层允许回到先前访问的节点。</p>
+      <article class="route" data-flow="feature">
+        <h3>功能开发 <code>feature</code></h3>
+        <ol class="track" aria-label="功能开发主线">
+          <li><code>F1</code><span>理解需求</span></li><li><code>F2</code><span>核对场景</span></li>
+          <li><code>F3</code><span>确认需求</span></li><li><code>F4</code><span>确认方案</span></li>
+          <li><code>F5</code><span>实现与快照</span></li><li><code>F6</code><span>验证变更</span></li>
+          <li><code>F7</code><span>代码审查</span></li><li><code>F8</code><span>决定交付</span></li>
+        </ol>
+        <h4 class="return-title">循环与返工出口</h4>
+        <dl class="backedges">
+          <div><dt><code>F2 → F2</code></dt><dd>仍有场景时带入上轮进度，剩余数为零转入 F3。</dd></div>
+          <div><dt><code>F3 → F2</code></dt><dd>用户要求修订本轮需求草案，回到场景核对。</dd></div>
+          <div><dt><code>F4 → F4</code></dt><dd>用户要求修订当前方案，重新起草并确认。</dd></div>
+          <div><dt><code>F6 → F5</code></dt><dd>本轮检查失败，或代码快照已经失效。</dd></div>
+          <div><dt><code>F7 → F5</code></dt><dd>审查时发现当前代码与本轮快照不符。</dd></div>
+          <div><dt><code>F8 → F5</code></dt><dd>用户选择修复，或交付时发现快照失效。</dd></div>
+        </dl>
+      </article>
+      <article class="route" data-flow="bug">
+        <h3>缺陷修复 <code>bug</code></h3>
+        <ol class="track bug" aria-label="缺陷修复主线">
+          <li><code>B1</code><span>复现失败</span></li><li><code>B2</code><span>定位根因</span></li>
+          <li><code>B3</code><span>修复与快照</span></li><li><code>B4</code><span>复验原用例</span></li>
+          <li><code>B5</code><span>审查与交付</span></li>
+        </ol>
+        <h4 class="return-title">返工出口</h4>
+        <dl class="backedges">
+          <div><dt><code>B4 → B3</code></dt><dd>同一复现用例再次失败，或代码版本失效。</dd></div>
+          <div><dt><code>B5 → B3</code></dt><dd>用户选择修复，或交付时发现快照失效。</dd></div>
+        </dl>
+      </article>
+      <p class="caption">F8 和 B5 通过 <code>$end</code> 结束运行。每次重入分配新的 <code>visitId</code>，等待后交回答复则沿用原轮次。出口条件冲突，或条件均未命中且没有默认出口时，运行器记录原因并停在当前节点。</p>
+      <p class="doclinks"><a href="../workflow/flows/index.mjs">两条流程的完整出口声明</a><a href="../workflow/references/graph-runner.md">运行协议与 CLI</a></p>
+    </section>
 
-<footer>workflow-run · 支持 Codex CLI、Claude Code、Qwen Code、豆包办公、腾讯 WorkBuddy</footer>
-</div>
-<script>
-document.getElementById('copy-btn').addEventListener('click', (e) => {
-  const btn = e.currentTarget;
-  const text = 'npx @rowansenne/workflow-run@latest --with-codegraph';
-  const done = () => { btn.textContent = '已复制'; setTimeout(() => { btn.textContent = '复制命令'; }, 1600); };
-  const fallback = () => { const r = document.createRange(); r.selectNodeContents(document.getElementById('cmd')); const s = getSelection(); s.removeAllRanges(); s.addRange(r); btn.textContent = '已选中，按 ⌘C / Ctrl+C 复制'; };
-  try { navigator.clipboard.writeText(text).then(done, fallback); } catch { fallback(); }
-});
-</script>
+    <section class="block" id="f1" aria-labelledby="f1-title">
+      <div class="section-name"><h2 id="f1-title">F1 内部怎样执行</h2><span class="mono">feature / requirement-intake</span></div>
+      <figure class="intake" aria-labelledby="dependency-title">
+        <h3 id="dependency-title">需求草案和评审规则在评审步骤汇合</h3>
+        <div class="dependency">
+          <div class="feeds">
+            <div class="feed">
+              <div class="step"><strong><code>wiki</code> <span>读取 PRD</span></strong><small>只有 Wiki 地址且缺正文时执行</small></div><span class="arrow" aria-hidden="true">→</span>
+              <div class="step"><strong><code>understand</code> <span>理解需求</span></strong><small>消费输入正文或 Wiki 正文，产出草案</small></div>
+            </div>
+            <div class="feed">
+              <div class="step service"><strong><code>workflow.<wbr>reviewRules</code></strong><small>流程共享能力，返回本轮规则</small></div><span class="arrow" aria-hidden="true">→</span>
+              <div class="step"><strong><code>rules</code> <span>加载规范</span></strong><small>独立于需求理解，产出规则集</small></div>
+            </div>
+          </div>
+          <span class="merge" aria-hidden="true"></span>
+          <div class="join"><strong><code>review</code> 需求评审</strong><small>消费草案和规则集，返回阻塞项与评审记录</small></div>
+        </div>
+        <figcaption>箭头表示结果依赖。当前调度顺序为 <code>entryLog → wiki → understand → rules → review</code>，条件未满足的步骤跳过。F1 验收要求初版验收标准非空，且评审阻塞项为空。</figcaption>
+      </figure>
+      <h3 id="shared" class="subhead">默认挂载的全部共享能力</h3>
+      <dl class="scope-list">
+        <div><dt>核心共享 <code>core.knowledge</code></dt><dd>两条流程的 13 个节点都可调用。F1 的理解步骤收到 <code>knowledgeQuery</code> 时查询 DocNexus。</dd></div>
+        <div><dt>流程共享 <code>workflow.reviewRules</code></dt><dd>对功能开发 F1–F8 可见。F1 的 <code>rules</code> 步骤每次执行都取规则及版本。</dd></div>
+        <div><dt>节点级共享 <code>node.glossary</code></dt><dd>仅 F1 可见。理解步骤收到 <code>term</code> 时，从本次运行输入的术语表读取释义。</dd></div>
+      </dl>
+      <p class="doclinks"><a href="../workflow/flows/index.mjs">F1 步骤和验收声明</a><a href="../workflow/flows/modules.mjs">Wiki、规则、术语及知识查询的实现</a></p>
+    </section>
+
+    <section class="block" id="skills" aria-labelledby="skills-title">
+      <div class="section-name"><h2 id="skills-title">能力单元与九个 Skill 的接入方式</h2><span class="mono">skill.json · SKILL.md</span></div>
+      <p class="summary">安装器读取各 Skill 的 <code>skill.json</code>，按 <code>requires</code> 补齐安装依赖，按 <code>optional</code> 标记可选协作。查询单元的 <code>standalone.visibleToAgent</code> 控制公开的独立入口。运行器按核心、流程或节点上的 <code>shared</code> 声明提供共享名称。</p>
+      <dl class="catalog" aria-label="随包 Skill、职责和运行器接入方式">
+        <div class="catalog-row"><dt>dev</dt><dd class="desc"><code>/dev</code> 和 <code>/dev --bug</code> 显式启动或续接功能开发与缺陷修复。</dd><dd class="kind connected">图流程入口</dd></div>
+        <div class="catalog-row"><dt>workflow</dt><dd class="desc">管理画像、状态、报告、文档视图、模板和恢复。<code>resume</code> 可找回图运行待办。</dd><dd class="kind connected">管理入口及流程续接</dd></div>
+        <div class="catalog-row"><dt>md-to-wiki</dt><dd class="desc">独立转换或发布 Wiki 文档。F1 的读取步骤复用其 REST 适配器，缺少可用本地配置时请求宿主读取。</dd><dd class="kind connected">F1 复用读取适配器</dd></div>
+        <div class="catalog-row"><dt>code-graph</dt><dd class="desc">独立入口和流程模块共用图谱查询。调查示例在 F2 查询表引用。</dd><dd class="kind">示例 · 流程共享</dd></div>
+        <div class="catalog-row"><dt>database-query</dt><dd class="desc">独立 CLI 查询 SQL 或表结构。B2 可通过共享模块取得只读、脱敏的结果。</dd><dd class="kind">示例 · 核心共享</dd></div>
+        <div class="catalog-row"><dt>nacos-config</dt><dd class="desc">独立 CLI 和节点模块共用配置读取、鉴权、脱敏和来源标记。</dd><dd class="kind">示例 · 节点级共享</dd></div>
+        <div class="catalog-row"><dt>project-review</dt><dd class="desc">可独立做代码审查。F7、B5 的审查步骤向宿主要结构化结论，由宿主选择审查手段。</dd><dd class="kind">独立审查入口</dd></div>
+        <div class="catalog-row"><dt>create-tech-md-doc</dt><dd class="desc">根据分支差异和团队模板生成技术方案，有自己的命令与文档流程。</dd><dd class="kind">独立文档入口</dd></div>
+        <div class="catalog-row"><dt>create-release-md-doc</dt><dd class="desc">根据分支差异、技术方案或 PRD 编制上线方案，按项目模板生成正文。</dd><dd class="kind">独立文档入口</dd></div>
+      </dl>
+      <p class="note"><strong>例 · B2 排查开关异常</strong>　在节点挂载示例中，只有 B2 能按名调用 <code>node.nacos</code>。提供 <code>nacosFlag</code> 后，查询结果进入当轮根因分析与验收。关闭独立 Skill 后，这条挂载仍可运行。</p>
+      <p class="caption">三个查询单元均可独立选装。完整工作流自动接入 DocNexus。<code>resolve.mjs tools</code> 列出当前公开的独立工具，<code>flow definitions</code> 列出流程中可按名使用的共享能力。</p>
+      <p class="doclinks"><a href="query-capability-unit-plan.md">实施与评审</a><a href="../examples/query-tools/assembly.mjs">B2 挂载示例</a><a href="../bin/skills.mjs">安装声明</a><a href="../workflow/SKILL.md.tpl">代理的命令路由</a><a href="../workflow/lib/capabilities.mjs">接入探测</a><a href="integrations.md">工具与外部系统</a></p>
+    </section>
+
+    <section class="block" id="templates" aria-labelledby="templates-title">
+      <div class="section-name"><h2 id="templates-title">模板的维护与使用</h2><span class="mono">/workflow template</span></div>
+      <p class="summary"><code>template</code> 是 <code>workflow</code> Skill 的子命令。模板条目在所属 Skill 的 <code>skill.json</code> 登记，生效版本存于 DocNexus。团队为实施方案新增一个必填的回滚章节时，会经过这四步。</p>
+      <ol class="template-chain">
+        <li><strong>找到团队模板</strong><p><code>plan</code> 映射到 <code>dev/plan-template.md</code>。解析器返回有效模板路径。</p></li>
+        <li><strong>修改与比对</strong><p><code>draft</code> 建立草稿，代理编辑。<code>check</code> 校验结构、列出章节变化并检查近期文档影响。</p></li>
+        <li><strong>确认并入库</strong><p>用户确认后，<code>save</code> 给出入库指引。代理按 DocNexus 的 capture 流程写入版本。</p></li>
+        <li><strong>核对生效版本</strong><p>重新运行 <code>resolve.mjs template</code> 核对路径。独立文档 Skill 在生成时读取生效模板。</p></li>
+      </ol>
+      <p class="caption">八个模板别名覆盖场景清单 <code>clarification</code>、需求 <code>requirement</code>、实施方案 <code>plan</code>、交付 <code>delivery</code>、技术方案 <code>tech</code>、上线方案 <code>release</code>、审查报告 <code>review</code> 和审查清单 <code>checklist</code>。</p>
+      <p class="note"><strong>新 F4 的验收范围</strong>　图节点声明 <code>write → confirm → publish</code>，检查正文非空并确认本轮版本。模板维护和逐章校验均未挂成 F4 步骤，新版模板新增的必填章节不会自动拦住 F4 发布。历史运行的模板门禁及独立文档 Skill 的模板读取仍有各自的入口。</p>
+      <p class="doclinks"><a href="../workflow/scripts/template.mjs">草稿、校验与保存指引</a><a href="../workflow/scripts/resolve.mjs">生效模板解析</a><a href="../workflow/references/templates.md">模板登记与使用规则</a><a href="../dev/SKILL.md.tpl">新运行和历史运行的入口</a></p>
+    </section>
+
+    <section class="block" id="state" aria-labelledby="state-title">
+      <div class="section-name"><h2 id="state-title">运行如何恢复，结果存在哪里</h2><span class="mono">runId / visitId / operationId</span></div>
+      <div class="pair">
+        <article class="tile"><h3>运行器等谁</h3><p><code>running</code> 推进就绪步骤，<code>waiting_host</code> 等代理工作，<code>waiting_user</code> 等真实用户决定。宿主携带原 <code>requestId</code> 提交 <code>reply</code>，运行器核对回执契约后续跑。</p></article>
+        <article class="tile"><h3>中断后从哪里继续</h3><p><code>blocked</code> 保存原因，修正后可 <code>retry</code>。外部操作结果不明时，按 <code>operationId</code> 核对证据并 <code>reconcile</code>。完成或取消分别记为 <code>completed</code>、<code>cancelled</code>。</p></article>
+      </div>
+      <h3 class="subhead">本地数据归属</h3>
+      <dl class="storage">
+        <div><dt><code>workflow-run/runs/&lt;runId&gt;/state.json</code></dt><dd>图运行的输入、装配摘要、访问轮次、操作及实际次序、选中的出口和待办。通过修订号、写锁和原子替换保护更新。</dd></div>
+        <div><dt><code>workflow-run/runs/&lt;runId&gt;/artifacts/&lt;visitId&gt;/</code></dt><dd>图节点发布的需求、实施方案或交付 Markdown。文件名包含正文摘要，可把一次批准对应到具体版本。</dd></div>
+        <div><dt><code>workflow-run/docs/requirements/&lt;需求&gt;/&lt;项目&gt;/</code></dt><dd>需求文档、历史检查点与 <code>meta.json</code>。<code>flow link</code> 将新运行登记在 <code>graph_runs</code>，历史运行继续使用 <code>runs</code>。文档视图与报告从需求工作区读数。</dd></div>
+        <div><dt><code>workflow-run/docnexus/</code></dt><dd>项目知识和生效模板。模板位于 <code>library/templates/&lt;skill&gt;/&lt;文件名&gt;</code>。编辑草稿暂存在 <code>workflow-run/tmp/template-draft/</code>。</dd></div>
+        <div><dt><code>.agents/skills/</code> · <code>.docnexus/</code> · <code>.codegraph/</code></dt><dd>分别承载安装后的 Skill 与配置、DocNexus 工具环境和可选代码索引。数据库、Wiki 与 Nacos 的远端内容由各自适配器在查询时读取。</dd></div>
+      </dl>
+      <details class="protocol">
+        <summary>安装分发、兼容接口与核对命令</summary>
+        <p><code>bin/workflow-run.mjs</code> 提供 <code>init / upgrade / doctor / uninstall</code> 等命令，并将 <code>flow</code> 转交给 <code>workflow/scripts/flow.mjs</code>。安装器面向 Codex、Claude、Doubao、Qwen 和 WorkBuddy 分发技能。</p>
+        <p><code>createWorkflow({ root }).flows</code> 暴露图运行 API。需求绑定、旧运行、快照、文档发布与审查交接仍有 <code>requirements / runs / snapshots / artifacts / reviews</code> 等接口。历史检查点可经 <code>run.mjs</code> 读写。</p>
+        <p><code>workflow/lib/</code> 提供共用的代码快照、元信息锁、产物归档与工作区查询。<code>tests/</code> 验证实现，<code>evals/</code> 存放代理入口的触发用例。</p>
+        <p>在代码仓库根目录执行 <code>node bin/workflow-run.mjs flow definitions</code>，可以复核本文的节点、步骤、共享能力和出口。部署项目可通过 <code>--assembly</code> 核对指定装配。</p>
+      </details>
+      <p class="doclinks"><a href="../workflow/core/index.mjs">程序接口</a><a href="../workflow/lib/meta-store.mjs">本地状态存储</a><a href="../workflow/lib/requirements.mjs">需求与图运行关联</a><a href="installation.md">安装与升级</a></p>
+    </section>
+    <footer>
+      <span>workflow-run · 项目架构说明</span>
+      <div class="doclinks"><a href="full-install.html">分步安装</a><a href="workflows.md">命令手册</a><a href="#top">返回顶部 ↑</a></div>
+    </footer>
+  </main>
 </body>
 </html>

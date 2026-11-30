@@ -3,6 +3,11 @@
   "order": 9,
   "requires": [],
   "optional": [],
+  "capability": {
+    "module": "capability.mjs",
+    "statusKey": "nacos",
+    "standalone": { "visibleToAgent": true, "intent": "读取 Nacos 配置和远程开关" }
+  },
   "userFiles": {
     "config.json": null
   }

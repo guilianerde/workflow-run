@@ -1,6 +1,6 @@
 ---
 name: workflow
-description: "Entry point for project workflow commands: /workflow, project profile, integration status, PR/MR descriptions, local reports, requirement document views and templates. Routes to dev only when the user explicitly invokes /dev or $dev, requests the dev/full development workflow, or resumes an authorized dev run. Ordinary analysis, code edits, bug fixes, tests, commits and pushes do not start dev or the full workflow. Other independently requested skills (review, database, Nacos, code graph, docs, wiki) retain their own entry rules. Triggers: skills 配好了吗 / 项目画像 / workflow status / 写 PR 描述 / 工作流效果怎么样 / workflow report / 看看项目文档 / workflow view / 改模板 / workflow template."
+description: "Entry point for project workflow commands: /workflow, project profile, integration status, PR/MR descriptions, local reports, requirement document views and templates. Routes to dev only when the user explicitly invokes /dev or $dev, requests the dev/full development workflow, or resumes an authorized dev run. Ordinary analysis, code edits, bug fixes, tests, commits and pushes do not start dev or the full workflow. Consult the published tool directory for standalone queries. Other explicitly requested skills retain their own entry rules. Triggers: skills 配好了吗 / 项目画像 / workflow status / 写 PR 描述 / 工作流效果怎么样 / workflow report / 看看项目文档 / workflow view / 改模板 / workflow template."
 ---
 
 # Workflow
@@ -16,7 +16,7 @@ description: "Entry point for project workflow commands: /workflow, project prof
 ```
 /workflow                 # 根据用户请求路由；无具体请求时输出能力地图 + 状态
 /workflow status          # 能力探测 + 当前分支运行进度（含已完成）
-/workflow resume [<运行id>] # 读取 meta.json 中的状态，核对后续接
+/workflow resume [<运行id>] # 查询对应运行的待办与轮次，核对后续接
 /workflow profile         # 填写或更新项目画像
 /workflow report          # 本地效果报告（审查发现与修复率、需求澄清、沉淀与复用、各分支链路）
 /workflow view            # 项目文档视图：按需求浏览方案、交付、审查、技术 / 上线方案（本地静态页面）
@@ -31,9 +31,7 @@ description: "Entry point for project workflow commands: /workflow, project prof
 | `/dev --bug`，或明确要求使用 dev 缺陷修复流程 | `dev --bug` | 用户选择修复流程 |
 | 普通分析、改代码、修 bug、重构、测试、提交 / 推送 | 当前会话直接处理 | 不自动进入 dev，不创建需求或运行 |
 | 审代码、审分支、合并前检查 | `project-review` | |
-| 查库、跑 SQL、核对数据 | `database-query` | 只读优先 |
-| 读 Nacos 远程配置、查参数或开关 | `nacos-config` | 按需只读，先确定环境与 Data ID |
-| 影响面、谁调用了、从哪些入口进来、topic 谁发谁收、定时任务、表在哪些 SQL 里 | `code-graph` | 需 CodeGraph 索引；`mq` / `jobs` / `tables` 不需要 |
+| 独立查询数据、代码关系或配置 | `node <skills>/workflow/scripts/resolve.mjs tools` | 从返回的意图和入口选择已公开工具，再执行其使用说明 |
 | 根据分支 diff 出技术方案 | `create-tech-md-doc` | 可带 `--prd` |
 | 根据分支 diff 出上线方案 | `create-release-md-doc` | 可带 `--tech` 复用技术方案 |
 | 把 md 发布到 wiki | `md-to-wiki` | 需 wiki 已配置 |
@@ -74,12 +72,13 @@ dev（确定工作分支 → 定需求名 → 理解与澄清 → 落盘并确�
 | `references/capabilities.md` | 开工快照、必装组件门槛、可选增强通道与统一失败处理 |
 | `references/status.md` | `/workflow status` 的输出格式 |
 | `references/execution.md` | 关键阶段门禁、执行前代码快照、自动审查交接、统一产物收尾与中断恢复 |
-| `references/runs.md` | 完整流程在 meta.json 中的运行状态、步骤完成标记、保存与恢复、运行完成时间 |
+| `references/graph-runner.md` | 代码流程的启动、查询、宿主答复、合法出口、循环与恢复 |
+| `references/runs.md` | 旧运行在 meta.json 中的步骤完成标记、保存与恢复、运行完成时间 |
 | `references/requirements.md` | 产物按需求归档（`workflow-run/docs/requirements/<需求名>/<项目名>/`）：什么时候问需求名、`requirement.mjs` 绑定分支与给出落盘路径、`meta.json` |
 | `references/tables.md` | 确定改动涉及哪些表（`tables.mjs`）、只读拉取实际表结构 / 索引 / 行数核对（`query.mjs --schema --indexes`），没有库连接时怎么退回 |
 | `references/codegraph.md` | 用 CodeGraph 代码图谱读代码、查调用链与影响面（MCP 工具与 CLI 对照、图谱看不到的部分） |
 
-`/workflow resume` → 按 `references/runs.md`「新会话恢复」读取 `run.mjs show [--id <运行id>]`，先核对项目根、分支、代码和证据，再进入对应 skill 的保存阶段；已完成运行只展示完成标记与时间，不能自动重启。`/workflow profile` → 按 `references/profile.md` 执行；`/workflow status` → 按 `references/status.md` 输出；`/workflow report` → 运行 `node <skills>/workflow/scripts/report.mjs [--since YYYY-MM-DD]`，原样给出输出的 Markdown，再用两三句话指出最值得关注的数字（例如修复率低、带未验证项的交付多、从不沉淀），不要编造报告里没有的数据。`/workflow view` → 运行 `node <skills>/workflow/scripts/view.mjs`（用户要直接打开时加 `--open`），把生成的页面路径告诉用户；页面只读、不联网，数据是生成那一刻的快照，产物有更新时重新生成。`/workflow template` → 按 `references/templates.md`「修改模板」一路走完：起草稿、按用户的要求改、校验并说明影响、用户确认后保存并确认生效；没说改哪份模板时先运行 `template.mjs list` 问用户。
+`/workflow resume` 先按 `references/graph-runner.md` 执行 `flow.mjs list` 和 `flow.mjs show --id <运行id>`，匹配后处理已保存的待办。仅旧需求运行按 `references/runs.md` 读取 `run.mjs show` 并核对分支与证据；已完成运行只展示完成标记与时间，不能自动重启。`/workflow profile` → 按 `references/profile.md` 执行；`/workflow status` → 按 `references/status.md` 输出；`/workflow report` → 运行 `node <skills>/workflow/scripts/report.mjs [--since YYYY-MM-DD]`，原样给出输出的 Markdown，再用两三句话指出最值得关注的数字（例如修复率低、带未验证项的交付多、从不沉淀），不要编造报告里没有的数据。`/workflow view` → 运行 `node <skills>/workflow/scripts/view.mjs`（用户要直接打开时加 `--open`），把生成的页面路径告诉用户；页面只读、不联网，数据是生成那一刻的快照，产物有更新时重新生成。`/workflow template` → 按 `references/templates.md`「修改模板」一路走完：起草稿、按用户的要求改、校验并说明影响、用户确认后保存并确认生效；没说改哪份模板时先运行 `template.mjs list` 问用户。
 
 ## 增强能力探测
 

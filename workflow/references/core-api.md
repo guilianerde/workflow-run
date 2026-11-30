@@ -1,5 +1,7 @@
 # Workflow Core 内部接口
 
+代码流程的 SDK 入口由本文件对应的 `core/index.mjs` 导出。`await loadRunner(root)` 加载项目装配，`createWorkflow({ root, assembly }).flows` 接收直接导入的定义。以下接口继续服务既有需求、产物及旧运行。[代码流程运行协议](graph-runner.md)
+
 状态：第一阶段内部接口契约已冻结（2026-11-17）。本接口只供同包 Skills 和内部 Node.js 调用，不是第二阶段外部协议。
 
 入口：

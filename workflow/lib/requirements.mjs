@@ -151,6 +151,18 @@ export function list(root) {
   }).sort((a, b) => String(b.created).localeCompare(String(a.created)));
 }
 
+// 需求索引只保存新运行的入口。轮次、待办和产物版本由该运行的 state.json 持有。
+export function linkGraphRun(root, state, name, branch = state.start.steps.preflight?.outputs?.branch) {
+  if (typeof name !== 'string' || !name.trim()) throw new Error('关联运行需要需求名称');
+  const result = bind(root, { name, branch, base: state.inputs.base });
+  if (!result.ok) throw new Error(result.error ?? result.hint ?? '无法绑定需求');
+  const ref = { workflowId: state.workflowId, state: `workflow-run/runs/${state.id}/state.json` };
+  updateMeta(path.join(root, result.dir, 'meta.json'), meta => ({
+    ...meta, graph_runs: { ...meta.graph_runs, [state.id]: ref },
+  }), { root });
+  return { id: state.id, requirement: result.dir, ...ref };
+}
+
 // ------------------------------------------------------------------ 文档仓库的提交提示
 // 当前需求（或给定目录）在文档仓库里未提交的改动；项目模式下产物随代码提交，不单独提示
 export function pending(root, branch, dirRel = null) {

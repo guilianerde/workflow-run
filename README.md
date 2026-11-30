@@ -14,7 +14,7 @@ npx @rowansenne/workflow-run@latest --envs codex --yes --skip-db
 npx @rowansenne/workflow-run@latest --with-codegraph
 ```
 
-DocNexus 必装并自动接入，CodeGraph 可选。安装后重新打开代理会话，运行 `/workflow profile` 填写项目画像，再运行 `/workflow status` 检查状态。
+完整工作流自动接入 DocNexus。Nacos、数据库和代码图谱可用 `--skills` 各自单装，独立入口和共享挂载分别配置。安装完整工作流后，重新打开代理会话，通过 `/workflow profile` 填写项目画像，使用 `/workflow status` 检查状态。[能力单元实施方案](docs/query-capability-unit-plan.md) · [节点挂载示例](examples/query-tools/assembly.mjs)
 
 ## 在代理里使用
 
@@ -57,4 +57,6 @@ npx @rowansenne/workflow-run@latest seed-templates --update # 补入模板并更
 
 [架构图解](docs/architecture.html) · [分步安装教程](docs/full-install.html)
 
-架构演进：[整体开发目标](docs/workflow-control-roadmap.md) · [第一阶段方案](docs/workflow-core-phase-one.md) · [第一阶段实施报告](docs/workflow-core-phase-one-report.md)
+架构演进：[整体开发目标](docs/workflow-control-roadmap.md) · [第一阶段方案](docs/workflow-core-phase-one.md) · [第一阶段实施报告](docs/workflow-core-phase-one-report.md) · [流程、节点、执行步骤与共享能力架构设计](docs/workflow-node-plugin-architecture.md)
+
+使用 `workflow-run flow start --workflow feature --input request.json` 启动功能开发，缺陷修复使用 `--workflow bug`。运行器从代码挂载表执行步骤，保存待办，并按本轮结果选择出口。[启动、答复与项目装配](workflow/references/graph-runner.md)

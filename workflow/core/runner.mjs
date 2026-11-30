@@ -1,0 +1,304 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { readMeta, updateMeta } from '../lib/meta-store.mjs';
+import { assemblyDigest, compileAssembly, port, selectTransition, validateValues } from './assembly.mjs';
+import { execute, jsonValue, LostClaim, operation, readonly, Suspended, Uncertain } from './operations.mjs';
+
+const terminal = s => ['cancelled', 'completed'].includes(s);
+const timestamp = () => new Date().toISOString();
+const active = new Map();
+const leaseMs = 60_000;
+const validId = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,100}$/;
+const assertRevision = (s, rev) => {
+  if (rev !== undefined && rev !== s.revision) throw new Error(`运行版本冲突：${s.revision}`);
+};
+function live(owner) {
+  if (!owner) return false;
+  if (owner.host !== os.hostname()) return owner.until > Date.now();
+  try { process.kill(owner.pid, 0); return true; } catch (e) { return e.code !== 'ESRCH'; }
+}
+function resolve(ref, state, visit, steps, pathIds = state.path) {
+  const [first, second, third, fourth] = ref.split('.');
+  if (first === 'run' && second === 'input' && third !== undefined) return { value: state.inputs[third], origin: { ref, version: state.inputVersions[third] ?? 0 } };
+  if (first === 'node' && visit) return { value: visit.inputs[second], origin: visit.bindings[second] ?? null };
+  if (first === 'run' && second === 'start' && fourth !== undefined) {
+    const op = state.start.steps[third];
+    return { value: op?.outputs?.[fourth], origin: { ref, operationId: op?.id ?? null } };
+  }
+  if (steps) {
+    const op = Object.hasOwn(steps, first) ? steps[first] : null;
+    return { value: op?.outputs?.[second], origin: { ref, operationId: op?.id ?? null } };
+  }
+  const producer = pathIds.map(id => state.visits.find(v => v.id === id)).findLast(v => v.key === first);
+  return { value: producer?.outputs?.[second], origin: { ref, visitId: producer?.id ?? null } };
+}
+function bindings(refs, read) {
+  const values = {}, origins = {};
+  for (const [key, ref] of Object.entries(refs ?? {})) {
+    const { value, origin } = read(ref, key);
+    if (value !== undefined) { values[key] = value; origins[key] = origin; }
+  }
+  return { values: jsonValue(values), origins };
+}
+function enter(state, workflow, target, edge = null, control = null) {
+  const location = workflow.locations.get(target);
+  const source = state.visits.at(-1);
+  const previous = state.path.findIndex(id => state.visits.find(v => v.id === id).key === target);
+  const lineage = previous < 0 ? state.path : state.path.slice(0, previous);
+  const refs = { ...location.position.from, ...edge?.bind };
+  const { values: inputs, origins } = bindings(refs, (ref, key) => {
+    const paths = Object.hasOwn(edge?.bind ?? {}, key) ? state.path : lineage;
+    return resolve(ref, state, null, null, paths);
+  });
+  validateValues(location.definition.inputs, inputs, target);
+  const id = randomUUID();
+  const incoming = edge && { edge: edge.id, fromVisitId: source.id, toVisitId: id, at: timestamp(), ...(control && { reason: control.reason, evidence: control.evidence }) };
+  if (incoming) state.transitions.push(incoming);
+  if (control && previous >= 0) {
+    const affected = new Set([state.path[previous]]);
+    for (const priorId of state.path.slice(previous)) {
+      const prior = state.visits.find(v => v.id === priorId);
+      if (affected.has(priorId) || Object.values(prior.bindings).some(binding => affected.has(binding.visitId))) {
+        prior.supersededBy = id;
+        affected.add(priorId);
+      }
+    }
+  }
+  state.path = [...lineage];
+  state.visits.push({ id, key: target, inputs, bindings: origins, incoming, steps: {}, order: [], attempts: [], entered: timestamp() });
+}
+
+function walkOperations(ops, fn) {
+  for (const op of ops) {
+    if (fn(op)) return op;
+    const child = walkOperations(op.children ?? [], fn);
+    if (child) return child;
+  }
+}
+function findOperation(state, workflow, operationId) {
+  const visit = state.visits.at(-1) ?? state.start;
+  const location = workflow.locations.get(visit.key);
+  for (const mount of location?.plan ?? workflow.start) {
+    const op = visit.steps[mount.id];
+    if (!op) continue;
+    const found = walkOperations([op], o => o.id === operationId);
+    if (found) return { found, module: found === op ? mount.use : (location?.services ?? workflow.services)[found.name] };
+  }
+  throw new Error('操作与当前节点轮次不匹配');
+}
+
+export function createRunner({ root, core }) {
+  if (!root || !path.isAbsolute(root)) throw new Error('root 需要绝对路径');
+  const flows = compileAssembly(core);
+  const runDir = path.join(root, 'workflow-run', 'runs');
+  const fileOf = (id) => {
+    if (typeof id !== 'string' || !validId.test(id)) throw new Error('无效的 runId');
+    return path.join(runDir, id, 'state.json');
+  };
+  const edit = (id, change) => updateMeta(fileOf(id), change, { root });
+  const status = (id) => {
+    const state = readMeta(fileOf(id));
+    if (!state.id) throw new Error(`找不到运行 ${id}`);
+    return state;
+  };
+  const list = () => fs.existsSync(runDir) ? fs.readdirSync(runDir).filter(id => validId.test(id) && fs.existsSync(fileOf(id))).map(id => {
+    const s = status(id);
+    return { id, workflowId: s.workflowId, status: s.status, node: s.visits.at(-1)?.key ?? null, revision: s.revision };
+  }) : [];
+
+  async function drive(id, prepare, expectedRevision) {
+    const token = randomUUID();
+    const initial = status(id);
+    const workflow = flows.get(initial.workflowId);
+    if (!workflow || initial.assembly !== workflow.digest) throw new Error('原运行的装配版本不可用，请加载原装配');
+    const state = edit(id, s => {
+      if (terminal(s.status) && !prepare) return s;
+      if (live(s.worker)) throw new Error('运行正在其他调用中执行');
+      assertRevision(s, expectedRevision);
+      if (prepare) prepare(s, workflow);
+      if (s.status !== 'running') return s;
+      s.worker = { host: os.hostname(), pid: process.pid, token, until: Date.now() + leaseMs };
+      s.revision++;
+      return s;
+    });
+    if (state.worker?.token !== token) return state;
+    const controller = new AbortController();
+    active.set(fileOf(id), controller);
+    const save = (release = false) => {
+      const next = edit(id, current => {
+        if (current.worker?.token !== token || current.revision !== state.revision) throw new LostClaim('运行已由其他调用更新');
+        const writing = { ...state, revision: state.revision + 1, updated: timestamp() };
+        if (release) delete writing.worker;
+        else writing.worker = { ...state.worker, until: Date.now() + leaseMs };
+        return writing;
+      });
+      state.revision = next.revision; state.updated = next.updated;
+      if (!release) state.worker = next.worker;
+    };
+    // 别的进程可在模块等待 I/O 时取消。长操作续租，恢复者仍须核对原 operationId。
+    const monitor = setInterval(() => {
+      try {
+        if (status(id).worker?.token !== token) controller.abort();
+        else if (state.worker.until - Date.now() < leaseMs / 2) save();
+      } catch (error) { if (error instanceof LostClaim) controller.abort(); }
+    }, 500);
+    monitor.unref();
+    try {
+      // 长且合法的循环分段交还宿主，下一次 continue 从已提交的轮次继续。
+      for (let n = 0; n < 64 && state.status === 'running'; n++) {
+        const visit = state.visits.at(-1) ?? state.start;
+        const location = workflow.locations.get(visit.key);
+        const ctx = { root, state, save, signal: controller.signal, visit, workflow };
+        let control = null;
+        for (const mount of location?.plan ?? workflow.start) {
+          const { values: inputs, origins } = bindings(mount.from, ref => resolve(ref, state, visit, visit.steps));
+          const conditionVersion = mount.when ? assemblyDigest(state.inputVersions) : null;
+          let op = Object.hasOwn(visit.steps, mount.id) ? visit.steps[mount.id] : null;
+          if (op && (op.conditionVersion !== conditionVersion || assemblyDigest(op.inputs) !== assemblyDigest(inputs) || assemblyDigest(op.bindings) !== assemblyDigest(origins))) {
+            if (walkOperations([op], o => o.status === 'uncertain')) throw new Uncertain('先核对此操作的外部结果：' + op.id);
+            visit.attempts.push(op); delete visit.steps[mount.id]; op = null;
+          }
+          if (!op) {
+            validateValues(mount.use.inputs, inputs, `${visit.key ?? 'run.start'}.${mount.id}`);
+            op = operation(mount.id, mount.use, inputs);
+            op.bindings = origins; op.conditionVersion = conditionVersion;
+            if (mount.when) {
+              const allowed = mount.when(readonly(inputs), readonly({ runId: id, workflowId: state.workflowId, runInputs: state.inputs, node: visit.key, visitId: visit.id }));
+              if (typeof allowed !== 'boolean') throw new Error(`${mount.id}.when 必须返回布尔值`);
+              if (!allowed) { op.status = 'skipped'; op.reason = 'when=false'; }
+            }
+            visit.steps[mount.id] = op;
+            visit.order.push({ step: mount.id, operationId: op.id });
+            save();
+          }
+          if (op.status === 'skipped') continue;
+          try { await execute(op, mount.use, location?.services ?? workflow.services, ctx); }
+          catch (e) {
+            if (mount.onError !== 'continue' || e instanceof Suspended || e instanceof LostClaim || e instanceof Uncertain) throw e;
+          }
+          if (op.status === 'rework') { control = op.control; break; }
+        }
+        if (!location) {
+          enter(state, workflow, workflow.flow.entry); save(); continue;
+        }
+        const outputs = control ? {} : bindings(location.position.expose, ref => resolve(ref, state, visit, visit.steps)).values;
+        if (!control) {
+          validateValues(location.definition.outputs, outputs, `${visit.key}.expose`);
+          const accepted = location.definition.accept(readonly(outputs), readonly({ inputs: visit.inputs, visitId: visit.id, incoming: visit.incoming }));
+          if (accepted?.pass !== true) throw new Error(accepted?.reason ?? `${visit.key} 验收未通过`);
+        }
+        const steps = Object.fromEntries(Object.entries(visit.steps).filter(([, op]) => op.status === 'ok').map(([id, op]) => [id, op.outputs]));
+        const decisions = readonly({ inputs: visit.inputs, outputs, steps, evidence: control?.evidence ?? null, history: state.transitions });
+        const edge = selectTransition(workflow.edges, visit.key, decisions, control?.target);
+        if (!control) { visit.outputs = outputs; state.path.push(visit.id); }
+        try {
+          if (edge.to === '$end') {
+            state.transitions.push({ edge: edge.id, fromVisitId: visit.id, toVisitId: null, at: timestamp() });
+            state.status = 'completed'; state.outputs = outputs;
+          } else enter(state, workflow, edge.to, edge, control);
+        } catch (e) {
+          if (!control) { delete visit.outputs; state.path.pop(); }
+          throw e;
+        }
+        visit.exit = edge.id; visit.finished = timestamp();
+        save();
+      }
+    } catch (e) {
+      if (e instanceof LostClaim) return status(id);
+      if (!(e instanceof Suspended)) { state.status = 'blocked'; state.reason = e.message || String(e); }
+    } finally {
+      clearInterval(monitor);
+      active.delete(fileOf(id));
+      try { save(true); } catch (e) { if (!(e instanceof LostClaim)) throw e; }
+    }
+    return status(id);
+  }
+
+  return Object.freeze({
+    status, list,
+    definitions: () => [...flows.values()].map(({ flow, locations, edges }) => ({
+      id: flow.id, entry: flow.entry, nodes: [...locations.values()].map(l => ({
+        key: l.key, goal: l.definition.goal, steps: l.plan.map(s => s.id), shared: Object.keys(l.services),
+      })), transitions: edges.map(({ id, from, to, on = 'accepted' }) => ({ id, from, to, on })),
+    })),
+    async start({ workflowId, inputs = {}, id = randomUUID() }) {
+      const w = flows.get(workflowId);
+      if (!w) throw new Error(`未知流程 ${workflowId}，可用：${[...flows.keys()].join(', ')}`);
+      const data = jsonValue(inputs);
+      validateValues(w.flow.inputs, data, workflowId);
+      edit(id, existing => {
+        if (existing.id) throw new Error(`runId 已存在：${id}`);
+        return { id, workflowId, assembly: w.digest, status: 'running', revision: 1, created: timestamp(),
+          inputs: data, inputVersions: {}, start: { id: randomUUID(), key: null, steps: {}, order: [], attempts: [] }, visits: [],
+          path: [], transitions: [], receipts: {}, pending: null };
+      });
+      return drive(id);
+    },
+    continue: ({ id, expectedRevision }) => drive(id, null, expectedRevision),
+    async reply({ id, requestId, reply, expectedRevision }) {
+      const current = status(id);
+      const digest = assemblyDigest(jsonValue(reply));
+      if (!validId.test(requestId ?? '')) throw new Error('无效的 requestId');
+      if (Object.hasOwn(current.receipts, requestId)) {
+        if (current.receipts[requestId] !== digest) throw new Error('同一待办已收到不同的答复');
+        return current.status === 'running' && !live(current.worker) ? drive(id) : current;
+      }
+      return drive(id, (s, w) => {
+        if (s.pending?.id !== requestId || !['waiting_host', 'waiting_user'].includes(s.status)) throw new Error('待办已过期或不属于当前轮次');
+        const { found: waiting, module } = findOperation(s, w, s.pending.operationId);
+        if (module.reply && port(module.reply).validate(reply) !== true) throw new Error(`答复不符合 ${port(module.reply).id}`);
+        waiting.answer = jsonValue(reply); s.receipts[requestId] = digest; s.status = 'running';
+      }, expectedRevision);
+    },
+    reconcile: ({ id, operationId, outputs, evidence, expectedRevision }) => drive(id, (s, w) => {
+      if (s.status !== 'blocked' || typeof evidence !== 'string' || !evidence.trim()) throw new Error('需要受阻的运行和外部回执依据');
+      const { found, module } = findOperation(s, w, operationId);
+      if (found.status !== 'uncertain') throw new Error('仅可核对外部结果不明的操作');
+      const value = jsonValue(outputs);
+      validateValues(module.outputs, value, found.name);
+      found.outputs = value; found.status = 'ok'; found.finished = timestamp(); found.reconciliation = evidence;
+      s.status = 'running'; delete s.reason;
+    }, expectedRevision),
+    retry: ({ id, step, inputs, expectedRevision }) => drive(id, (s, w) => {
+      if (s.status !== 'blocked') throw new Error('只有受阻的运行可重试');
+      const visit = s.visits.at(-1) ?? s.start;
+      if (inputs) {
+        const revised = jsonValue(inputs);
+        for (const [name, value] of Object.entries(revised)) {
+          const origin = visit.bindings?.[name];
+          if (!origin?.ref.startsWith('run.input.')) throw new Error(`输入 ${name} 由上游节点提供，请修订其生产者`);
+          const input = origin.ref.slice('run.input.'.length);
+          s.inputs[input] = value;
+          s.inputVersions[input] = (s.inputVersions[input] ?? 0) + 1;
+          visit.bindings[name] = { ref: origin.ref, version: s.inputVersions[input] };
+          visit.inputs[name] = value;
+        }
+        validateValues(w.flow.inputs, s.inputs, s.workflowId);
+        validateValues(w.locations.get(visit.key).definition.inputs, visit.inputs, visit.key);
+      }
+      if (step && !Object.hasOwn(visit.steps, step)) throw new Error(`找不到已执行步骤 ${step}`);
+      for (const op of Object.values(visit.steps)) {
+        const unknown = walkOperations([op], o => o.status === 'uncertain');
+        if (unknown && (op.name === step || !step)) throw new Error(unknown.reason);
+        if (op.name === step || (!step && op.status === 'failed')) {
+          visit.attempts.push(op); delete visit.steps[op.name];
+        }
+      }
+      s.status = 'running'; delete s.reason;
+    }, expectedRevision),
+    cancel({ id, reason, expectedRevision }) {
+      if (!reason?.trim()) throw new Error('取消需要原因');
+      status(id);
+      const state = edit(id, s => {
+        if (terminal(s.status)) return s;
+        assertRevision(s, expectedRevision);
+        s.status = 'cancelled'; s.reason = reason; s.pending = null; s.revision++; s.updated = timestamp();
+        delete s.worker; return s;
+      });
+      active.get(fileOf(id))?.abort();
+      return state;
+    },
+  });
+}

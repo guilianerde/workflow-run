@@ -8,6 +8,7 @@
 //   node .agents/skills/workflow/scripts/resolve.mjs profile                     # 项目画像与空字段
 //   node .agents/skills/workflow/scripts/resolve.mjs infer-profile               # 从仓库推断画像草稿（带依据，不写文件）
 //   node .agents/skills/workflow/scripts/resolve.mjs category <skill>             # 该 skill 写入 DocNexus 时的显式分类
+//   node .agents/skills/workflow/scripts/resolve.mjs tools                       # 当前公开的独立能力入口
 //   node .agents/skills/workflow/scripts/resolve.mjs status                      # 能力探测（/workflow status）
 //   node .agents/skills/workflow/scripts/resolve.mjs env                         # 本机系统与终端（安装时记录），写终端命令按它来
 //   node .agents/skills/workflow/scripts/resolve.mjs env --check                 # 核对画像里的开发环境配置（JDK / Maven / Node 路径）在本机是否存在
@@ -36,6 +37,13 @@ function skillMetas() {
 }
 
 export const skillMeta = (name) => skillMetas().find((m) => m.name === name);
+
+const published = m => fs.existsSync(path.join(SKILLS_DIR, m.name, 'SKILL.md'));
+export function standaloneTools(root, metas = skillMetas()) {
+  return metas.filter(m => m.capability && published(m)).map(m => ({
+    id: m.name, intent: m.capability.standalone.intent, entry: rel(root, path.join(SKILLS_DIR, m.name, 'SKILL.md')),
+  })).sort((a, b) => a.id.localeCompare(b.id));
+}
 
 export function resolveTemplate(root, skill, id) {
   const meta = skillMeta(skill);
@@ -92,11 +100,14 @@ export function resolveCategory(root, skill) {
 export function status(root) {
   const p = readProfile(root);
   const caps = capabilities(root);
-  const templates = skillMetas().flatMap((m) => m.templates.map((t) => resolveTemplate(root, m.name, t.id)));
+  const metas = skillMetas();
+  for (const m of metas) if (m.capability && !published(m)) delete caps[m.capability.statusKey];
+  const templates = metas.flatMap((m) => m.templates.map((t) => resolveTemplate(root, m.name, t.id)));
   return {
     ...caps,
     // 已安装的 skill（--skills 子集安装时只有一部分），路由前据此判断目标 skill 是否可用
-    skills: skillMetas().map((m) => m.name),
+    skills: metas.filter(m => !m.capability || published(m)).map(m => m.name),
+    standalone: standaloneTools(root, metas),
     // 本机系统与终端（安装时记录），写命令按它来
     env: readEnv(root),
     profile: { ok: p.complete, empty: p.empty, how: p.complete ? null : '运行 /workflow profile' },
@@ -108,7 +119,7 @@ export function status(root) {
       ...caps.docnexus,
       missing_templates: caps.docnexus.ok ? templates.filter((t) => !t.ok && !t.on_demand).map((t) => t.expected) : [],
       stale_project_templates: templates.map((t) => t.stale_project_file).filter(Boolean),
-      categories: Object.fromEntries(skillMetas().map((m) => [m.name, resolveCategory(root, m.name)]).filter(([, c]) => c.ok).map(([n, c]) => [n, c.category])),
+      categories: Object.fromEntries(metas.map((m) => [m.name, resolveCategory(root, m.name)]).filter(([, c]) => c.ok).map(([n, c]) => [n, c.category])),
     },
     // 产物位置：项目里（默认）或独立文档仓库，两种都是 docs/requirements/<需求>/<项目>/（workflow/references/requirements.md）
     artifacts: (() => { const L = layout(root); return { mode: L.mode, ok: L.ok, dir: 'workflow-run/docs/requirements', project: L.project, ...(L.mode === 'repo' ? { repo: L.repo_rel, commit_prompt: L.commit_prompt } : {}), how: L.ok ? null : L.hint }; })(),
@@ -128,6 +139,7 @@ function main(argv) {
   const [cmd, ...rest] = args;
   const print = (o) => console.log(JSON.stringify(o, null, 2));
   switch (cmd) {
+    case 'tools': print(standaloneTools(root)); return 0;
     case 'template': {
       if (rest.length !== 2) break;
       const r = resolveTemplate(root, rest[0], rest[1]);
@@ -149,7 +161,7 @@ function main(argv) {
       if (rest.includes('--check') || rest.includes('--resolve')) { print(checkToolchain(root)); return 0; }
       print(readEnv(root)); return 0;
   }
-  console.error('用法: resolve.mjs [--root <项目根>] template <skill> <文件名> | templates | profile | infer-profile | category <skill> | status | env [--check]');
+  console.error('用法: resolve.mjs [--root <项目根>] template <skill> <文件名> | templates | profile | infer-profile | category <skill> | status | tools | env [--check]');
   return 1;
 }
 

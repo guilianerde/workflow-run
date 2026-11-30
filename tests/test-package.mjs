@@ -64,10 +64,35 @@ test('npm 发布包：安装 CLI、全部 skills、执行已安装脚本、卸�
 
   const workflow = await import(pathToFileURL(path.join(root, '.agents/skills/workflow/core/index.mjs')));
   const core = workflow.createWorkflow({ root });
+  const units = JSON.parse(run(process.execPath, [path.join(root, '.agents/skills/workflow/scripts/resolve.mjs'), 'tools']));
+  assert.deepEqual(units.map(u => u.id), ['code-graph', 'database-query', 'nacos-config']);
+  const sample = path.join(installed, 'examples/query-tools');
+  const nacosDefinitions = JSON.parse(npm(['exec', '--offline', '--', 'workflow-run', 'flow', 'definitions', '--assembly', path.join(sample, 'assembly.mjs')]));
+  for (const flow of nacosDefinitions) for (const node of flow.nodes) {
+    assert.equal(node.shared.includes('node.nacos'), flow.id === 'bug' && node.key === 'B2');
+  }
+  const investigation = await workflow.loadRunner(root, path.join(sample, 'investigation.mjs'));
+  for (const flow of investigation.definitions()) for (const node of flow.nodes) {
+    assert.ok(node.shared.includes('core.database'));
+    assert.equal(node.shared.includes('workflow.codeGraph'), flow.id === 'feature');
+  }
   const binding = core.requirements.bind({ name: '包内双入口', branch, base: 'main' });
   assert.equal(binding.ok, true);
   const temp = path.join(root, 'workflow-run/tmp');
   fs.mkdirSync(temp, { recursive: true });
+  const graphInput = path.join(temp, 'graph-input.json');
+  fs.writeFileSync(graphInput, JSON.stringify({ source: { text: '测试发布包内的代码流程' } }));
+  const graph = JSON.parse(npm(['exec', '--offline', '--', 'workflow-run', 'flow', 'start', '--workflow', 'feature', '--input', graphInput]));
+  assert.equal(graph.status, 'waiting_host');
+  const sameRun = JSON.parse(run(process.execPath, [path.join(root, '.agents/skills/workflow/scripts/run.mjs'), 'show', '--id', graph.id]));
+  assert.equal(sameRun.pending.id, graph.pending.id);
+  fs.writeFileSync(graphInput, JSON.stringify({ points: ['订单'], criteria: ['可以查询'], questions: [] }));
+  const graphStep = JSON.parse(run(process.execPath, [path.join(root, '.agents/skills/workflow/scripts/flow.mjs'),
+    'reply', '--id', graph.id, '--request', graph.pending.id, '--input', graphInput]));
+  assert.equal(graphStep.pending.data.draft.criteria[0], '可以查询');
+  assert.equal(core.flows.status(graph.id).pending.id, graphStep.pending.id);
+  const linked = JSON.parse(npm(['exec', '--offline', '--', 'workflow-run','flow','link','--id',graph.id,'--name','包内双入口']));
+  assert.equal(JSON.parse(fs.readFileSync(path.join(root,linked.requirement,'meta.json'),'utf8')).graph_runs[graph.id].state, linked.state);
   const inputFile = path.join(temp, 'package-start.json');
   fs.writeFileSync(inputFile, `${JSON.stringify({
     stage: 'F3',

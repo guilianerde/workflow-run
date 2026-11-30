@@ -1,0 +1,75 @@
+# 代码流程运行协议
+
+新开发流程从 `feature` 的 F1 或 `bug` 的 B1 建立运行。项目根目录可直接使用 `workflow-run flow`，已安装的 Skill 使用 `node <skills>/workflow/scripts/flow.mjs` 调用同一个入口。
+
+原有的 `run.mjs start --workflow <id>`、图运行的 `run.mjs show --id <runId>` 和 `reply`、`continue` 也接入同一运行器。已有检查点调用方可以继续使用原来的 `--kind`、`--size` 和需求索引。
+
+```sh
+workflow-run flow definitions
+workflow-run flow start --workflow feature --input request.json
+workflow-run flow list
+workflow-run flow show --id <runId>
+workflow-run flow reply --id <runId> --request <requestId> --input reply.json
+workflow-run flow continue --id <runId>
+workflow-run flow retry --id <runId> --step <stepId>
+workflow-run flow reconcile --id <runId> --operation <operationId> --input receipt.json
+workflow-run flow link --id <runId> --name <需求名>
+workflow-run flow cancel --id <runId> --reason "用户取消"
+```
+
+`--input -` 从标准输入读 JSON。`request.json` 可写成 `{"source":{"text":"按编号查询订单"},"check":["npm","test"]}`，也可以提供 `source.wikiUrl`。检查命令以程序和参数组成的数组传入，在项目根实际执行。缺少命令时运行器向用户请求。功能验证需要 Git 工作区。缺陷流程先记录复现用例并观察失败，修复后用同一命令复验。
+
+每个运行有唯一的 `id`。`workflow-run/runs/<id>/state.json` 记录输入、装配版本、访问轮次、步骤实际顺序、共享调用、待办、所选出口和最终输出。新运行从首个启动钩子起落盘。公开文档使用带摘要的路径，文件和版本可从节点输出找到。确定需求名后，`link` 在该需求的 `meta.json` 中登记运行引用。旧需求运行继续使用原来的 [runs.md](runs.md) 协议。
+
+| 当前状态 | 宿主动作 |
+| --- | --- |
+| `waiting_host` | 按 `pending.prompt` 读取 `pending.data`，执行这项工作，将符合 `pending.contract` 的 JSON 值交回原 `requestId`。字符串答复也是 JSON 字符串 |
+| `waiting_user` | 向用户展示当前版本的文档、测试命令或交付选项，取得实际答复后提交 |
+| `running` | 使用 `continue` 继续就绪工作。长循环在转移边界交还控制权 |
+| `blocked` | 查看 `reason` 和本轮调用记录。修复原因后用 `retry`。可指定要重新取得结果的步骤，或用 `--input` 修订由流程入口直接传入的节点字段 |
+| `completed`、`cancelled` | 查看输出和历史记录。重复送达的同一回执仅确认已处理的结果 |
+
+运行器自己检查答复契约、版本和轮次。需要并发控制的写命令可以附 `--expect-revision`。同一待办提交相同答复可以安全重试。`run.start` 每次运行一次，等待后恢复沿用原 `visitId`，循环或返工重入创建新 `visitId`。外部操作取得 `context.operationId`，可声明 `idempotent: true` 或提供 `recover` 核对中断前的副作用。结果不明确的操作会停下并报告其标识。
+
+核对外部回执后，可通过 `reconcile` 仅对这一笔状态为 `uncertain` 的操作提交 `{"evidence":"实际回执引用","outputs":{...}}`。人工复现的缺陷在 B1 用例中声明 `method: "manual"`，B1 和 B4 均向用户收取当轮代码版本对应的观察及证据引用。
+
+## 项目装配
+
+默认从项目的 `workflow-run/assembly.mjs` 加载受信任的 ESM，也可用 `--assembly <文件>` 显式指定。默认导出核心定义，或导出接收内置装配并返回新定义的函数。例如，让 F1 先加载评审规范，仅需修改其步骤挂载。
+
+```js
+export default core => ({
+  ...core,
+  workflows: core.workflows.map(flow => flow.id === 'feature' ? {
+    ...flow,
+    nodes: flow.nodes.map(node => node.key === 'F1' ? {
+      ...node,
+      use: { ...node.use, steps: node.use.steps.map(step =>
+        step.id === 'rules' ? { ...step, order: 5 } : step) },
+    } : node),
+  } : flow),
+})
+```
+
+| 挂载 | 调用规则 |
+| --- | --- |
+| `core.workflows`、`workflow.nodes`、`node.steps` | 按流程标识启动，从 `entry` 进入节点。步骤按数据依赖 `from`、先后关系 `after`、就绪优先级 `order` 调度 |
+| `core.shared`、`workflow.shared`、`node.shared` | 统一使用 `{ id, use }`。步骤可以 `await context.call('core.knowledge', { query })`。结果返回调用方。可选的 `uses` 在装配时检查可见性 |
+| `core.hooks`、`workflow.hooks` | 通过 `on: 'run.start'` 或 `on: 'node.enter'` 自动调度 |
+| `workflow.transitions` | 以 `{ id, from, to, when? }` 声明出口，`to: '$end'` 表示完成。允许多个出口、回边和自环。多个条件同时满足时停在当前节点。返工边另声明 `on: 'rework'` 和证据条件 |
+
+节点声明 `id, goal, inputs, outputs, steps, accept`。可执行模块声明 `id, inputs, outputs, run`。契约包含 `id, version, validate`，可选输入包装为 `{ contract, optional: true }`。模块返回 `ok` 和命名输出、`failed` 和原因、`wait` 和待办，或由节点步骤提交带证据的 `rework`。等待模块提供 `resume(context, inputs, reply, checkpoint)` 和适用的答复契约 `reply`。项目应为闭包或外部实现依赖的变更更新模块或装配的 `version`。
+
+## 装配查询能力单元
+
+`loadRunner(root)` 加载项目的 ESM。装配函数可接收第二个参数 `{ loadCapability, addQueryStep }`。前者按单元名称从目标项目的安装环境导入 `capability.mjs`，后者将可选输入、条件步骤、下游消费与本轮验收绑定到指定节点。核心、流程或节点上的 `shared` 仍由装配代码显式声明。
+
+将随 npm 包分发的 `examples/query-tools/assembly.mjs` 复制为项目的 `workflow-run/assembly.mjs` 可启用 B2 的 Nacos 示例。也可用 `flow --assembly` 指定装配文件。以下为缺陷流程的启动输入。
+
+```json
+{"source":{"text":"核对订单开关"},"nacosFlag":{"conn":"test","dataId":"flags.json","key":"pay.enabled"}}
+```
+
+省略 `nacosFlag` 时 B2 跳过查询。提供它时，运行记录的 `visits[].steps.nacosFlag.children` 给出 `node.nacos` 操作和结果，`diagnose` 收到相同的证据。修复连接后运行 `flow retry --id <运行ID>` 可重试。另一个 `examples/query-tools/investigation.mjs` 示例注册 `core.database` 和功能开发的 `workflow.codeGraph`。缺陷流程可传 `databaseQuery: { "conn": "test", "tables": ["orders"], "indexes": true }`，功能开发可传 `codeQuery: { "command": "tables", "table": "orders" }`。
+
+独立工具入口用 `resolve.mjs tools` 查看。更改 `workflow-run/capabilities.json` 中某单元的 `standalone.visibleToAgent` 后执行安装或升级。关闭独立入口时，装配仍可按单元名称加载实现。

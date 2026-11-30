@@ -1,10 +1,13 @@
 {
   "name": "database-query",
   "order": 4,
-  "requires": [
-    "workflow"
-  ],
+  "requires": [],
   "optional": [],
+  "capability": {
+    "module": "capability.mjs",
+    "statusKey": "database",
+    "standalone": { "visibleToAgent": true, "intent": "查数据库、表结构、索引和查询结果" }
+  },
   "userFiles": {
     "config.json": null,
     "references/schema.md": null

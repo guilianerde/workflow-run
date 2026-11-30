@@ -1,0 +1,188 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSync, execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { contract } from '../core/assembly.mjs';
+import { codeSnapshot, hash } from '../lib/code-snapshot.mjs';
+
+const exec = promisify(execFile);
+const text = x => typeof x === 'string' && x.trim().length > 0;
+const strings = x => Array.isArray(x) && x.every(text);
+const argv = v => Array.isArray(v) && v.length > 0 && v.every(text);
+const observation = v => !!v && ['passed', 'failed'].includes(v.result) && text(v.observed) && text(v.reference);
+export const T = {
+  text: contract('text', text),
+  source: contract('requirement-source', v => !!v && (v.text === undefined || typeof v.text === 'string') && (v.wikiUrl === undefined || typeof v.wikiUrl === 'string') && (text(v.text) || text(v.wikiUrl))),
+  prd: contract('prd', v => !!v && text(v.text) && text(v.source) && text(v.version)),
+  draft: contract('requirement-draft', v => !!v && strings(v.points) && strings(v.criteria) && strings(v.questions)),
+  rules: contract('review-rules', v => !!v && text(v.version) && strings(v.rules) && v.rules.length > 0),
+  review: contract('review', v => !!v && strings(v.blockers) && strings(v.notes)),
+  progress: contract('scenario-progress', v => !!v && Number.isSafeInteger(v.remaining) && v.remaining >= 0 && strings(v.checked) && strings(v.sources) && v.sources.length > 0),
+  document: contract('document-text', v => !!v && text(v.text)),
+  artifact: contract('document-version', v => !!v && text(v.path) && text(v.digest)),
+  change: contract('code-change', v => !!v && text(v.digest) && text(v.summary)),
+  command: contract('command-argv', argv),
+  verification: contract('test-evidence', v => !!v && text(v.changeDigest) && (v.method === 'manual' ? observation(v) :
+    argv(v.command) && Number.isInteger(v.exitCode) && v.result === (v.exitCode === 0 ? 'passed' : 'failed'))),
+  reproduction: contract('reproduction', v => !!v && text(v.id) && text(v.expected) && text(v.actual) && strings(v.steps) && v.steps.length > 0 && [undefined, 'command', 'manual'].includes(v.method)),
+  cause: contract('cause', v => !!v && text(v.cause) && text(v.evidence) && text(v.scope)),
+  decision: contract('delivery-choice', v => !!v && ['deliver', 'repair'].includes(v.choice) && (v.acceptedRisks === undefined || strings(v.acceptedRisks))),
+  confirmation: contract('confirmation', v => !!v && typeof v.confirmed === 'boolean'),
+};
+export const optional = type => ({ contract: type, optional: true });
+export const ok = outputs => ({ status: 'ok', outputs });
+export const failed = reason => ({ status: 'failed', reason });
+export const wait = (recipient, prompt, data = {}) => ({ status: 'wait', request: { recipient, prompt, data } });
+const passed = { pass: true };
+export const accept = () => passed;
+
+export function hostTask(id, inputs, name, type, prompt) {
+  return { id, prompt, inputs, outputs: { [name]: type }, reply: type, idempotent: true,
+    run: (ctx, data) => wait('host', prompt, ctx.incoming?.reason ? { ...data, rework: ctx.incoming } : data),
+    resume: (_ctx, _inputs, reply) => ok({ [name]: reply }),
+  };
+}
+
+const optionalString = contract('optional-meaning', v => v === null || typeof v === 'string');
+const documents = contract('docnexus-result', v => !!v && Array.isArray(v.categories));
+export const queryKnowledge = {
+  id: 'docnexus.query', inputs: { query: T.text }, outputs: { documents }, idempotent: true,
+  async run({ root }, { query }) {
+    const { knowledge } = await import('../scripts/knowledge.mjs');
+    const result = knowledge(root, 'dev', { query });
+    return result.ok ? ok({ documents: result }) : failed(result.message ?? result.error);
+  },
+};
+export const glossary = {
+  id: 'prd.glossary', inputs: { term: T.text }, outputs: { meaning: optionalString }, idempotent: true,
+  run: ({ runInputs }, { term }) => ok({ meaning: Object.hasOwn(runInputs.source.glossary ?? {}, term) ? runInputs.source.glossary[term] : null }),
+};
+const reviewRules = ['每个验收条件可观察、可验证', '区分已确认事实、假设和待确认项', '指出缺失的边界、异常场景及范围'];
+export const rulesService = {
+  id: 'feature.review-rules', inputs: {}, outputs: { rules: T.rules }, rules: reviewRules, idempotent: true,
+  run: () => ok({ rules: { version: hash(JSON.stringify(reviewRules)), rules: reviewRules } }),
+};
+export const loadRules = {
+  id: 'review.load', inputs: {}, outputs: { rules: T.rules }, idempotent: true,
+  run: async ctx => ok(await ctx.call('workflow.reviewRules', {})),
+  resume: (_ctx, _inputs, child) => child.error ? failed(child.error) : ok(child.outputs),
+};
+
+export const wiki = {
+  id: 'wiki.read-prd', inputs: { source: T.source }, outputs: { prd: T.prd }, reply: T.prd, idempotent: true,
+  async run({ root }, { source }) {
+    const dir = path.join(root, '.agents/skills/md-to-wiki');
+    if (!fs.existsSync(path.join(dir, 'wiki-config.json'))) {
+      return wait('host', '通过已连接的 Wiki 读取此页，返回 text、原 source 链接及 version。', { url: source.wikiUrl });
+    }
+    const adapter = await import('../../md-to-wiki/scripts/upload.mjs');
+    let config;
+    try { config = adapter.loadWikiConfig(dir); }
+    catch { return wait('host', '请通过 Wiki 连接器读取该页并返回带版本正文。', { url: source.wikiUrl }); }
+    const id = adapter.parsePageId(source.wikiUrl);
+    if (!id) return failed('Wiki 来源缺少可读取的页面标识');
+    const page = await adapter.getPage(config, id, { text: true });
+    if (page.version == null) return failed('Wiki 未返回页面版本');
+    return ok({ prd: { text: page.text, source: source.wikiUrl, version: String(page.version) } });
+  },
+  resume: (_ctx, { source }, prd) => prd.source === source.wikiUrl ? ok({ prd }) : failed('Wiki 回执来源与请求不一致'),
+};
+export const understand = {
+  id: 'requirement.understand', inputs: { source: T.source, prd: optional(T.prd) }, outputs: { draft: T.draft }, reply: T.draft, idempotent: true,
+  async run(ctx, { source, prd }) {
+    const data = { prd: prd ?? { text: source.text, source: 'input', version: hash(source.text) } };
+    if (source.knowledgeQuery) data.knowledge = await ctx.call('core.knowledge', { query: source.knowledgeQuery }, { checkpoint: data });
+    if (source.term) data.term = await ctx.call('node.glossary', { term: source.term }, { checkpoint: data });
+    return wait('host', '根据正文整理 points、criteria、questions 三组字符串，保留未决项。', data);
+  },
+  async resume(ctx, { source }, reply, checkpoint) {
+    if (!reply.operationId) return ok({ draft: reply });
+    if (reply.error) return failed(reply.error);
+    const data = { ...checkpoint, ...reply.outputs };
+    if (reply.outputs.documents && source.term) data.term = await ctx.call('node.glossary', { term: source.term }, { checkpoint: data });
+    return wait('host', '根据正文和查询结果整理 points、criteria、questions。', data);
+  },
+};
+export const reviewDraft = hostTask('requirement.review', { draft: T.draft, rules: T.rules }, 'review', T.review,
+  '逐条对照本轮规则评审需求草案，返回阻塞项 blockers 和评审记录 notes。');
+
+export function confirmDocument(id, target) {
+  return { id, target, inputs: { document: T.document }, outputs: { document: T.document }, reply: T.confirmation, idempotent: true,
+    run: (_ctx, data) => wait('user', '请核对本轮文档，返回 confirmed。需要返工时可附 reason。', data),
+    resume(_ctx, { document }, reply) {
+      if (reply.confirmed) return ok({ document });
+      return { status: 'rework', target, reason: reply.reason || '用户要求修订', evidence: { digest: hash(document.text), confirmed: false } };
+    },
+  };
+}
+export function publishDocument(kind) {
+  return { id: 'document.publish-' + kind, kind, inputs: { document: T.document }, outputs: { artifact: T.artifact }, idempotent: true,
+    run(ctx, { document }) {
+      const digest = hash(document.text);
+      const relative = path.join('workflow-run', 'runs', ctx.runId, 'artifacts', ctx.visitId, kind + '-' + digest + '.md');
+      const file = path.join(ctx.root, relative);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      if (!fs.existsSync(file)) {
+        const tmp = file + '.' + ctx.operationId + '.tmp';
+        fs.writeFileSync(tmp, document.text); fs.renameSync(tmp, file);
+      }
+      if (hash(fs.readFileSync(file)) !== digest) return failed('已发布文档内容发生变化');
+      return ok({ artifact: { path: relative, digest } });
+    },
+  };
+}
+function snapshot(ctx) {
+  const branch = ctx.startup?.preflight?.branch ?? spawnSync('git', ['symbolic-ref', '--short', 'HEAD'], { cwd: ctx.root, encoding: 'utf8' }).stdout?.trim();
+  return codeSnapshot(ctx.root, { branch, scope: { base: ctx.runInputs.base ?? 'HEAD' } });
+}
+export const recordChange = {
+  id: 'change.snapshot', inputs: { summary: T.text }, outputs: { change: T.change }, idempotent: true,
+  run: (ctx, { summary }) => ok({ change: { ...snapshot(ctx), summary } }),
+};
+export function staleChange(ctx, change, target, currentDigest = snapshot(ctx).digest) {
+  if (currentDigest === change.digest) return null;
+  return { status: 'rework', target, reason: '代码已变化，重新取得本轮实现和验证证据',
+    evidence: { result: 'stale', changeDigest: change.digest, currentDigest } };
+}
+
+export function verification(id, target, reproduce = false) {
+  function finish(evidence) {
+    if (reproduce && evidence.result !== 'failed') return failed('复现检查通过，尚未观察到报告的失败');
+    if (!reproduce && evidence.result !== 'passed') return { status: 'rework', target, reason: '本轮验证失败', evidence };
+    return ok({ verification: evidence });
+  }
+  async function run(ctx, inputs, command) {
+    const before = snapshot(ctx);
+    if (inputs.change && inputs.change.digest !== before.digest) return staleChange(ctx, inputs.change, target, before.digest);
+    let exitCode = 0, stdout = '', stderr = '';
+    try { ({ stdout, stderr } = await exec(command[0], command.slice(1), { cwd: ctx.root, signal: ctx.signal, maxBuffer: 8 * 1024 * 1024 })); }
+    catch (e) {
+      if (!Number.isInteger(e.code)) throw e;
+      exitCode = e.code; stdout = e.stdout ?? ''; stderr = e.stderr ?? '';
+    }
+    const after = snapshot(ctx).digest;
+    if (after !== before.digest) return reproduce ? failed('复现期间代码有变更，请重新取得证据') : staleChange(ctx, inputs.change, target, after);
+    return finish({ method: 'command', changeDigest: before.digest, command, exitCode, stdout: stdout.slice(-8192), stderr: stderr.slice(-8192),
+      result: exitCode === 0 ? 'passed' : 'failed', ...(inputs.reproduction && { reproductionId: inputs.reproduction.id }) });
+  }
+  return { id, target, reproduce, inputs: reproduce ? { reproduction: T.reproduction } : { change: T.change, reproduction: optional(T.reproduction), previous: optional(T.verification) },
+    outputs: { verification: T.verification }, reply: contract('verification-reply', v => argv(v) || observation(v)),
+    run(ctx, inputs) {
+      if (inputs.reproduction?.method === 'manual') {
+        const before = snapshot(ctx);
+        if (inputs.change && inputs.change.digest !== before.digest) return staleChange(ctx, inputs.change, target, before.digest);
+        return { ...wait('user', '请在这个版本按原复现步骤验证，提交实际 result (passed/failed)、observed 和依据 reference。', { ...inputs, changeDigest: before.digest }), checkpoint: { digest: before.digest } };
+      }
+      const command = inputs.previous?.command ?? ctx.runInputs.check;
+      return command ? run(ctx, inputs, command) : wait('user', '请提供可在项目根目录执行的检查命令参数数组。', inputs);
+    },
+    resume(ctx, inputs, reply, checkpoint) {
+      if (!checkpoint) return argv(reply) ? run(ctx, inputs, reply) : failed('此待办需要可执行的命令参数数组');
+      if (!observation(reply)) return failed('此待办需要人工实测结果和证据引用');
+      const now = snapshot(ctx).digest;
+      if (now !== checkpoint.digest) return reproduce ? failed('人工复现期间代码有变更') : staleChange(ctx, inputs.change, target, now);
+      return finish({ method: 'manual', result: reply.result, observed: reply.observed, reference: reply.reference,
+        changeDigest: now, reproductionId: inputs.reproduction.id });
+    },
+  };
+}

@@ -6,7 +6,7 @@ description: "Explicitly requested dev workflow for feature development or bug f
 # Dev
 
 把需求或缺陷按用户明确选择的流程推进到可交付。`/dev <需求 | PRD>` 为功能开发，`/dev --bug <现象>` 为缺陷修复；`$dev` 或明确要求「按 dev 流程」「启动完整开发工作流」同样可进入。
-进入每个阶段前，读取下面指向的 reference 对应小节；不在开工时一次加载全部方法说明。
+新运行使用已安装的代码运行器。宿主执行运行器发来的具体待办，运行器选择下一节点。
 
 ## 触发边界（先于所有流程步骤）
 
@@ -15,7 +15,15 @@ description: "Explicitly requested dev workflow for feature development or bug f
 - **未获流程授权时**：即使本文件已被自动加载，也只处理当前普通任务，不运行 dev 的开工探测、需求命名、bind / start / save / finalize，不生成 requirement / plan / review / delivery 或流程反馈。其他被用户明确要求的独立 skill 按其规则执行。
 - **已启动流程的续接**：同一任务此前已获 dev 授权，可按保存阶段继续，不要求每条消息重复 `/dev`；用户只问分析、只要求提交代码或指定当前独立操作时，仅处理该请求，不重启流程、重做前置步骤或自行推进阶段。新会话仅发现旧运行或旧产物，不等于恢复授权；用户明确要求继续该 dev 运行时才恢复。
 
-## 门禁
+## 启动或续接代码流程
+
+已获授权的新任务使用 `node <skills>/workflow/scripts/flow.mjs start --workflow feature --input -`，缺陷使用 `--workflow bug`。标准输入传 `{"source":{"text":"用户的原始需求"}}` 或带 `wikiUrl` 的来源。将返回的运行 ID 用于后续命令。
+
+读取运行中的 `pending.recipient`、`prompt` 和 `data`。宿主待办按指定契约执行，用户待办向用户展示本轮材料并收取真实答复，再用 `flow.mjs reply --id <runId> --request <requestId> --input -` 提交。`running` 使用 `continue`，`blocked` 依据 `reason` 修正。按运行器返回的节点和轮次处理循环。完整命令、答复格式与恢复见[代码流程运行协议](../workflow/references/graph-runner.md)。
+
+恢复已有运行时先用 `flow.mjs list` 和 `show` 匹配本次任务。以下“历史运行”门禁和阶段说明适用于原需求 `meta.json` 中保存的旧运行，以及此前已获同意的旧快速通道。
+
+## 历史运行的门禁
 
 - 开工先运行 `node <skills>/workflow/scripts/resolve.mjs status`；DocNexus 必装，不可用先修复。可选增强复用 `<skills>/workflow/references/capabilities.md` 的本轮快照。
 - 生成澄清清单、需求、方案和交付说明时，按 `<skills>/workflow/references/templates.md`「文档模板的两部分」读取生效模板。遵守要求区，只用内容区生成正文。无标记的模板沿用旧格式，边界有误时先修复。
@@ -50,7 +58,7 @@ description: "Explicitly requested dev workflow for feature development or bug f
 ### F2 — 业务场景核对与现状调研
 
 先读 [clarify.md 的 F2](references/clarify.md)，在 F3 前按业务场景模板发布正式 clarification.md，供产品核对角色、操作、业务规则、异常、范围和验收；多轮更新与反馈都留在同一清单，等待时停在 F2。再按 [planning.md 的 F2](references/planning.md) 完成代码与数据调研，业务明确且调研结束后进入 F3。
-涉及远程参数或开关且已安装 nacos-config 时，按 `<skills>/nacos-config/SKILL.md` 按需读取并标明来源；无法读取时注明「未核对远程配置」，不把代码默认值当成远程实际值。
+涉及远程参数或开关时，使用本轮 standalone 目录中已公开的配置查询入口，标明配置来源；无法读取时注明「未核对远程配置」，不把代码默认值当成远程实际值。
 
 ### F3 — 需求澄清（偏技术约束）
 

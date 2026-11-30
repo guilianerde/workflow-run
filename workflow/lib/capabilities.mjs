@@ -32,10 +32,10 @@ const readJson = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8
 export const DOCNEXUS_HINT = 'DocNexus 是必装组件，运行 npx @rowansenne/workflow-run 修复接入后继续；不使用默认模板或跳过知识库。';
 export const docnexusBin = (root) => { const bin = docnexusBinPath(root); return bin ? path.relative(path.resolve(root), bin) : null; };
 
-export function codegraphStatus(root) {
+export function codegraphStatus(root, skillsDir = SKILLS_DIR) {
   const indexed = fs.existsSync(path.join(root, '.codegraph'));
   const cli = spawnSync('codegraph', ['--version'], { cwd: root, encoding: 'utf8', shell: process.platform === 'win32', env: { ...process.env, DO_NOT_TRACK: '1' }, timeout: 30000 }).status === 0;
-  const script = path.join(SKILLS_DIR, 'code-graph', 'scripts', 'cg.mjs');
+  const script = path.join(skillsDir, 'code-graph', 'scripts', 'cg.mjs');
   const scan = fs.existsSync(script);
   let library = { ok: false, error: indexed ? 'skill_missing' : 'no_index' };
   if (indexed && scan) {
@@ -53,9 +53,18 @@ export function codegraphStatus(root) {
   };
 }
 
-export function capabilities(root) {
-  const wiki = readJson(path.join(SKILLS_DIR, 'md-to-wiki', 'wiki-config.json'));
-  const db = readJson(path.join(SKILLS_DIR, 'database-query', 'config.json'));
+export function databaseStatus(skillsDir) {
+  const db = readJson(path.join(skillsDir, 'database-query', 'config.json'));
+  return {
+    ok: !!db?.connections && Object.keys(db.connections).length > 0,
+    default: db?.default_connection ?? (db?.connections?.default ? 'default' : null),
+    connections: Object.fromEntries(Object.entries(db?.connections ?? {}).map(([k, c]) => [k, { driver: c.driver ?? 'mysql', readonly: c.readonly !== false }])),
+    how: '重跑 npx @rowansenne/workflow-run 补配数据库',
+  };
+}
+
+export function capabilities(root, skillsDir = SKILLS_DIR) {
+  const wiki = readJson(path.join(skillsDir, 'md-to-wiki', 'wiki-config.json'));
   const dn = docnexusConnected(root);
   const rest = wiki?.enabled === true && !!wiki?.wiki?.base_url;
   return {
@@ -65,16 +74,12 @@ export function capabilities(root) {
       ok: dn, required: true,
       bin: dn ? `./${docnexusBin(root).split(path.sep).join('/')}` : null,
       root: '.', internal: DOCNEXUS_INTERNAL, workspace: `${DOCNEXUS_OUTPUT}/docnexus`, output_dir: DOCNEXUS_OUTPUT,
-      run: `node ${path.relative(root, path.join(SKILLS_DIR, 'workflow', 'scripts', 'docnexus.mjs')).split(path.sep).join('/')}`,
+      run: `node ${path.relative(root, path.join(skillsDir, 'workflow', 'scripts', 'docnexus.mjs')).split(path.sep).join('/')}`,
       how: dn ? null : DOCNEXUS_HINT,
     },
     wiki: { ok: rest, channel: rest ? 'rest' : null, mcp: 'unknown', how: '配置 md-to-wiki/wiki-config.json，或由 agent 在开工时补充当前会话的 wiki MCP 通道；配置存在不代表鉴权和网络已验证' },
-    codegraph: codegraphStatus(root),
-    database: {
-      ok: !!db?.connections && Object.keys(db.connections).length > 0,
-      default: db?.default_connection ?? (db?.connections?.default ? 'default' : null),
-      connections: Object.fromEntries(Object.entries(db?.connections ?? {}).map(([k, c]) => [k, { driver: c.driver ?? 'mysql', readonly: c.readonly !== false }])),
-      how: '重跑 npx @rowansenne/workflow-run 补配数据库',
-    },
+    codegraph: codegraphStatus(root, skillsDir),
+    database: databaseStatus(skillsDir),
+    nacos: { ok: fs.existsSync(path.join(skillsDir, 'nacos-config', 'scripts', 'config.mjs')), how: '安装 nacos-config，连接、权限与配置键在实际查询时检查' },
   };
 }

@@ -95,7 +95,7 @@ function loadConfig() {
 function pickConn(cfg, name) {
   const want = name || cfg.default_connection || 'default';
   const conn = cfg.connections[want];
-  if (!conn) throw new UsageError(`连接「${want}」不存在；已有：${Object.keys(cfg.connections).join('、')}`);
+  if (!Object.hasOwn(cfg.connections, want) || !conn) throw new UsageError(`连接「${want}」不存在；已有：${Object.keys(cfg.connections).join('、')}`);
   return { name: want, conn };
 }
 
@@ -269,7 +269,57 @@ export function mergeSchema(existing, block) {
   return `${existing.replace(/\s*$/, '')}\n\n## 表结构（自动导出）\n\n${block}\n`;
 }
 
-export function main(argv) {
+function statement(o, cfg, { name, conn }, readonly) {
+  const { kind, keyword } = classify(o.sql);
+  if (kind === 'write' && readonly && conn.readonly === false) throw new UsageError('共享查询只支持只读 SQL');
+  if (kind === 'write' && readonly) throw new UsageError(`连接「${name}」是只读的，拒绝执行 ${keyword.toUpperCase()}。需要写操作时请用户在 config.json 配置 "readonly": false 的连接并点名使用`);
+  if (kind === 'write' && !o.write) throw new UsageError(`${keyword.toUpperCase()} 是写操作：先向用户说明影响并得到明确同意，再加 --write 执行`);
+  const { sql, limited } = kind === 'read' ? addLimit(o.sql, o.limit) : { sql: o.sql.trim(), limited: false };
+  const r = execute(conn, readonly, sql, o.timeout);
+  if (r.code) throw Object.assign(new Error(r.error), { exitCode: r.code });
+
+  let { columns, rows } = r;
+  const truncated = limited && rows.length > o.limit;
+  if (truncated) rows = rows.slice(0, o.limit);
+  const extra = [...(cfg.mask_columns || []), ...(conn.mask_columns || [])].map((p) => new RegExp(p, 'i'));
+  const maskIdx = o.mask ? columns.map((c, i) => (SECRET_COLS.test(c) || PII_COLS.test(c) || extra.some((re) => re.test(c)) ? i : -1)).filter((i) => i >= 0) : [];
+  if (maskIdx.length) rows = rows.map((row) => row.map((v, i) => (maskIdx.includes(i) ? maskValue(columns[i], v) : v)));
+  return {
+    connection: name, readonly, sql, elapsed_ms: r.elapsed, columns, rows, truncated,
+    limit_added: limited, limit: o.limit, masked: maskIdx.map((i) => columns[i]),
+  };
+}
+
+// 独立和挂载入口共用会话、校验、限量和脱敏。共享查询始终采用只读会话。
+export function queryDatabase({ conn, sql, limit = 200, timeout = 30, tables, indexes = false }) {
+  if (!Number.isSafeInteger(limit) || limit < 0 || !Number.isFinite(timeout) || timeout <= 0) throw new UsageError('查询限制或超时无效');
+  const cfg = loadConfig();
+  const selected = pickConn(cfg, conn);
+  if (tables !== undefined) return readSchema(selected, tables, indexes, timeout);
+  return statement({ sql, limit, timeout, write: false, mask: true }, cfg, selected, true);
+}
+
+function readSchema({ name, conn }, tables, indexes, timeout) {
+  if (!Array.isArray(tables) || tables.some(t => typeof t !== 'string' || !/^[\w$]+$/.test(t)) || (indexes && !tables.length)) throw new UsageError('表名不合法，索引查询需要明确表名');
+  const read = sql => {
+    const result = execute(conn, true, sql, timeout);
+    if (result.code) throw Object.assign(new Error(result.error), { exitCode: result.code });
+    return result.rows;
+  };
+  const rows = read(schemaSql(conn.driver || 'mysql', tables));
+  if (!rows.length) throw Object.assign(new Error(tables.length ? '没有找到表：' + tables.join('、') : '当前库 / schema 下没有表'), { exitCode: 1 });
+  const found = [...new Set(rows.map(row => row[0]))];
+  const lower = new Set(found.map(t => String(t).toLowerCase()));
+  const missing = tables.filter(t => !lower.has(t.toLowerCase()));
+  let markdown = schemaMarkdown(name, conn, rows);
+  if (indexes) {
+    const sql = indexSql(conn.driver || 'mysql', tables);
+    markdown += indexMarkdown(tables, found, read(sql.indexes), read(sql.rows)).markdown;
+  }
+  return { connection: name, tables: found, missing, markdown };
+}
+
+function runCli(argv) {
   const o = parseArgs(argv);
   const cfg = loadConfig();
   if (o.list) {
@@ -279,62 +329,36 @@ export function main(argv) {
     }
     return 0;
   }
-  const { name, conn } = pickConn(cfg, o.conn);
-  const readonly = conn.readonly !== false;
+  const selected = pickConn(cfg, o.conn);
 
   if (o.schema) {
-    const tables = o.tables ? o.tables.split(/[,，\s]+/).filter(Boolean) : [];
-    const badName = tables.find((t) => !/^[\w$]+$/.test(t));
-    if (badName) throw new UsageError(`表名不合法：${badName}`);
-    // 表结构查询只读，无论连接是否可写都按只读会话执行
-    const r = execute(conn, true, schemaSql(conn.driver || 'mysql', tables), o.timeout);
-    if (r.code) { console.error(r.error); return r.code; }
-    if (!r.rows.length) { console.error(tables.length ? `没有找到表：${tables.join('、')}` : '当前库 / schema 下没有表'); return 1; }
-    const block = schemaMarkdown(name, conn, r.rows);
-    if (o.indexes) {
-      const q = indexSql(conn.driver || 'mysql', tables);
-      const ix = execute(conn, true, q.indexes, o.timeout);
-      if (ix.code) { console.error(ix.error); return ix.code; }
-      const rc = execute(conn, true, q.rows, o.timeout);
-      if (rc.code) { console.error(rc.error); return rc.code; }
-      console.log(block + indexMarkdown(tables, [...new Set(r.rows.map((x) => x[0]))], ix.rows, rc.rows).markdown);
-      return 0;
+    const tables = o.tables.split(/[,，\s]+/).filter(Boolean);
+    const result = readSchema(selected, tables, o.indexes, o.timeout);
+    if (o.write) {
+      const file = path.join(SKILL_DIR, 'references', 'schema.md');
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, mergeSchema(fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '# Schema Notes\n', result.markdown));
+      console.log(`已写入 ${file}（${result.tables.length} 张表）`);
+    } else {
+      const absent = !o.indexes && result.missing.length ? '\n\n库里不存在的表：' + result.missing.map(t => '`' + t + '`').join('、') : '';
+      console.log(result.markdown + absent);
     }
-    if (!o.write) {
-      const found = new Set(r.rows.map((x) => String(x[0]).toLowerCase()));
-      const missing = tables.filter((t) => !found.has(t.toLowerCase()));
-      console.log(block + (missing.length ? `\n\n库里不存在的表：${missing.map((t) => `\`${t}\``).join('、')}` : ''));
-      return 0;
-    }
-    const f = path.join(SKILL_DIR, 'references', 'schema.md');
-    fs.mkdirSync(path.dirname(f), { recursive: true });
-    fs.writeFileSync(f, mergeSchema(fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '# Schema Notes\n', block));
-    console.log(`已写入 ${f}（${new Set(r.rows.map((x) => x[0])).size} 张表）`);
     return 0;
   }
-
   if (!o.sql && !process.stdin.isTTY) o.sql = fs.readFileSync(0, 'utf8');
-  const { kind, keyword } = classify(o.sql);
-  if (kind === 'write' && readonly) throw new UsageError(`连接「${name}」是只读的，拒绝执行 ${keyword.toUpperCase()}。需要写操作时请用户在 config.json 配置 "readonly": false 的连接并点名使用`);
-  if (kind === 'write' && !o.write) throw new UsageError(`${keyword.toUpperCase()} 是写操作：先向用户说明影响并得到明确同意，再加 --write 执行`);
-  const { sql, limited } = kind === 'read' ? addLimit(o.sql, o.limit) : { sql: o.sql.trim(), limited: false };
-  const r = execute(conn, readonly, sql, o.timeout);
-  if (r.code) { console.error(r.error); return r.code; }
-
-  let { columns, rows } = r;
-  const truncated = limited && rows.length > o.limit;
-  if (truncated) rows = rows.slice(0, o.limit);
-  const extra = [...(cfg.mask_columns || []), ...(conn.mask_columns || [])].map((p) => new RegExp(p, 'i'));
-  const maskIdx = o.mask ? columns.map((c, i) => (SECRET_COLS.test(c) || PII_COLS.test(c) || extra.some((re) => re.test(c)) ? i : -1)).filter((i) => i >= 0) : [];
-  if (maskIdx.length) rows = rows.map((row) => row.map((v, i) => (maskIdx.includes(i) ? maskValue(columns[i], v) : v)));
-  console.log(render(o.format, {
-    connection: name, readonly, sql, elapsed_ms: r.elapsed, columns, rows, truncated,
-    limit_added: limited, limit: o.limit, masked: maskIdx.map((i) => columns[i]),
-  }));
+  console.log(render(o.format, statement(o, cfg, selected, selected.conn.readonly !== false)));
   return 0;
 }
 
-const invoked = process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url));
+export function main(argv) {
+  try { return runCli(argv); } catch (e) {
+    if (!e.exitCode) throw e;
+    console.error(e.message);
+    return e.exitCode;
+  }
+}
+
+const invoked = process.argv[1] && fs.existsSync(process.argv[1]) && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url));
 if (invoked) {
   try { process.exit(main(process.argv.slice(2))); } catch (e) {
     if (e instanceof UsageError || e instanceof SyntaxError) { console.error(`错误：${e.message}`); process.exit(2); }

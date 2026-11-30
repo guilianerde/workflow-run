@@ -4,6 +4,18 @@
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-11-30
+
+### 新增
+
+- 功能开发 F1–F8 和缺陷修复 B1–B5 使用同一套代码驱动的运行器。`workflow-run flow` 支持启动、查询、答复和恢复。流程可声明多个合法出口、循环与返工，运行记录保留每次进入节点的步骤和验收证据。
+- Nacos、数据库和代码图谱均可独立选装，也可将同一查询实现挂载为核心、流程或节点级共享能力。节点可按条件发起查询，并将本轮结果纳入验收。
+- 能力单元支持 `standalone.visibleToAgent`。安装或升级后，`resolve.mjs tools` 列出当前环境公开的独立入口。共享挂载由流程装配单独声明。
+
+### 变更
+
+- 新的 `/dev` 和 `/dev --bug` 任务进入代码流程。完整流程启动时检查声明的必需环境，独立查询则按工具自身的连接、权限和索引条件执行。
+
 ## [0.37.1] - 2026-11-21
 
 ### 修复
@@ -504,7 +516,9 @@
 - 安装器改为单一 Node 实现，`init-skills.sh` / `init-skills.ps1` 只是薄封装。
 - `code-review` 改名为 `project-review`，升级时自动清理旧名。
 
-[Unreleased]: https://github.com/guilianerde/skills-init/compare/v0.37.0...HEAD
+[Unreleased]: https://github.com/guilianerde/skills-init/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/guilianerde/skills-init/compare/v0.37.1...v1.0.0
+[0.37.1]: https://github.com/guilianerde/skills-init/compare/v0.37.0...v0.37.1
 [0.37.0]: https://github.com/guilianerde/skills-init/compare/v0.36.1...v0.37.0
 [0.36.0]: https://github.com/guilianerde/skills-init/compare/v0.35.0...v0.36.0
 [0.26.0]: https://github.com/guilianerde/skills-init/compare/v0.25.0...v0.26.0

@@ -6,6 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { PKG, CANON_DIR, INSTALL_BASES, LINK_ENVS, HOME, SKILLS, step, ok, warn, fail, toPosix, fileHash, readManifest, lstat, findManifests, cmpVersion } from './core.mjs';
 import { reportTemplateStatus, legacyDocNexusPaths } from './docnexus.mjs';
 import { codegraphVersion } from './codegraph.mjs';
+import { codegraphStatus, databaseStatus } from '../../workflow/lib/capabilities.mjs';
 
 // upgrade = 用清单里记录的环境与模式非交互重装；数据库配置原样保留
 export function upgradeOptions(o) {
@@ -32,10 +33,13 @@ export function doctor(root, offline) {
   const [maj] = process.versions.node.split('.').map(Number);
   if (maj < 22) bad(`Node v${process.versions.node} 低于 22（workflow-run 只在 Node 22 / 24 上测试；18、20 已停止维护）`); else ok(`Node v${process.versions.node}`);
 
-  for (const dir of legacyDocNexusPaths(root)) bad(`发现旧版 DocNexus：${toPosix(path.relative(root, dir))}/；运行 npx @rowansenne/workflow-run upgrade --with-docnexus 强制清理并重新接入`);
-
   const found = findManifests(root);
   if (!found.length) { bad('未找到安装清单：本项目还没用 workflow-run 安装过'); return 1; }
+  const baseFor = skill => found.find(entry => Object.hasOwn(entry.m.skills, skill))?.base;
+  const workflowBase = baseFor('workflow');
+  if (workflowBase) {
+    for (const dir of legacyDocNexusPaths(root)) bad(`发现旧版 DocNexus：${toPosix(path.relative(root, dir))}/；运行 npx @rowansenne/workflow-run upgrade --with-docnexus 强制清理并重新接入`);
+  }
   const m = found[0].m;
   const c = cmpVersion(m.version ?? '0', PKG.version);
   if (c < 0) meh(`已安装 ${m.version}，当前包是 ${PKG.version}：运行 npx @rowansenne/workflow-run upgrade 升级`);
@@ -79,14 +83,13 @@ export function doctor(root, offline) {
   }
 
   // 画像 / DocNexus / 数据库：调用已安装的 resolve.mjs，与 skill 运行时的判定完全一致
-  const skillsBase = (canon ?? found[0]).base;
-  const resolveJs = path.join(skillsBase, 'workflow', 'scripts', 'resolve.mjs');
+  const resolveJs = workflowBase && path.join(workflowBase, 'workflow', 'scripts', 'resolve.mjs');
   step('项目画像与增强能力');
   let st = null;
-  if (fs.existsSync(resolveJs)) {
+  if (resolveJs && fs.existsSync(resolveJs)) {
     const r = spawnSync(process.execPath, [resolveJs, '--root', root, 'status'], { encoding: 'utf8' });
     try { st = JSON.parse(r.stdout); } catch { bad(`resolve.mjs status 执行失败：${(r.stderr || '').trim().split('\n')[0]}`); }
-  } else bad('缺少 workflow/scripts/resolve.mjs：运行 npx @rowansenne/workflow-run upgrade');
+  } else if (workflowBase) bad('缺少 workflow/scripts/resolve.mjs：运行 npx @rowansenne/workflow-run upgrade');
   if (st) {
     if (st.profile.ok) ok('项目画像已填写'); else meh(`项目画像未完成（空字段：${st.profile.empty.join('、')}）：运行 /workflow profile`);
     // 开发环境配置：配过才查，逐个字段核对路径在本机是否存在（画像可能抄的是别人的机器）
@@ -121,13 +124,27 @@ export function doctor(root, offline) {
     else if (st.codegraph?.indexed) meh('有 .codegraph/ 索引但找不到 codegraph 命令：npm i -g @colbymchenry/codegraph，或重跑 npx @rowansenne/workflow-run 并加 --with-codegraph');
     else if (st.codegraph?.cli) console.log('    --  已装 codegraph，但本项目没有建索引（可选：在项目根运行 codegraph init）');
     else console.log('    --  CodeGraph 未接入（可选）');
-    if (!st.database.ok) console.log('    --  数据库未配置（可选）');
+    if (st.database && !st.database.ok) console.log('    --  数据库未配置（可选）');
   }
 
-  if (st?.database.ok) {
+  const graphBase = baseFor('code-graph');
+  if (!st && graphBase) {
+    const graph = codegraphStatus(root, graphBase);
+    ok(graph.ok ? 'CodeGraph 索引查询可用' : '代码图谱可按源码查询，索引查询需库和索引');
+  }
+  const nacosBase = baseFor('nacos-config');
+  if (nacosBase) {
+    const probe = spawnSync(process.execPath, [path.join(nacosBase, 'nacos-config/scripts/config.mjs'), 'inspect'], { cwd: root, encoding: 'utf8' });
+    if (probe.status === 0) ok('Nacos 本地查询入口可用，远程权限在实际查询时验证');
+    else meh(`Nacos 本地配置检查失败：${probe.stderr.trim()}`);
+  }
+  const dbBase = baseFor('database-query');
+  const database = dbBase && databaseStatus(dbBase);
+  if (!st && database && !database.ok) meh('数据库未配置，填写 database-query/config.json 后可查询');
+  if (database?.ok) {
     step(offline ? '数据库（--offline，跳过连通性测试）' : '数据库连通性（只读 SELECT 1）');
-    const queryJs = path.join(skillsBase, 'database-query', 'scripts', 'query.mjs');
-    for (const [name, info] of Object.entries(st.database.connections)) {
+    const queryJs = path.join(dbBase, 'database-query', 'scripts', 'query.mjs');
+    for (const [name, info] of Object.entries(database.connections)) {
       if (offline) { ok(`${name}：${info.driver}，${info.readonly ? '只读' : '可写'}`); continue; }
       const r = spawnSync(process.execPath, [queryJs, '--conn', name, '--timeout', '10', '--format', 'tsv', 'SELECT 1'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
       const msg = (r.stderr || '').trim().split('\n')[0];

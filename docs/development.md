@@ -1,5 +1,9 @@
 # 维护、测试与发布
 
+新流程的运行器位于 `workflow/core/runner.mjs`，内置装配位于 `workflow/flows/`。[架构与挂载协议](workflow-node-plugin-architecture.md)
+
+开发对话按额度恢复续跑时，定时入口使用 `node scripts/codex-quota-retry.mjs <对话 UUID>`。它在原目标因额度中断、且服务端明确恢复普通额度时返回 `resume`。暂停、预算受限、活动中或已经完成的目标返回 `none`。客户端需要在线才可唤醒原对话，实际续接时间取决于首次可用的调度机会。
+
 [返回首页](../README.md) · [安装与升级](installation.md) · [工作流与命令](workflows.md) · [外部能力集成](integrations.md) · [团队共享、产物与模板](team-guide.md)
 
 ## 当前架构
@@ -30,11 +34,11 @@ flowchart TD
   View[view / report：只读展示] --> Core
 ```
 
-这张图表示职责和调用关系，每次请求只经过需要的分支。独立能力按各自入口调用；`workflow` 提供路由，`dev` 仅在用户显式选择开发工作流时启动。`nacos-config` 的 `requires` 为空，可独立读取远程配置，也可由 dev / project-review 按需调用；目前 Nacos 不纳入 `resolve.mjs status` 的集中能力探测，`inspect` 只检查本地候选，实际网络和鉴权由 `get` 验证。
+这张图表示职责和调用关系，每次请求只经过需要的分支。独立能力按各自入口调用；`workflow` 提供路由，`dev` 仅在用户显式选择开发工作流时启动。`nacos-config` 的 `requires` 为空，可独立读取远程配置，也可由 dev / project-review 按需调用；`resolve.mjs tools` 列出开放的独立入口，启动快照记录本地可用状态，实际远程配置和鉴权由 `get` 验证。
 
 共享核心随 workflow 安装，`lib` 不反向依赖 `scripts`，纯模型不做 I/O。需求 `meta.json` 保存绑定、版本索引和运行；Markdown 保存正文及发布 / 沉淀引用。只读展示不推进状态，文件存在不代表运行完成。完整流程通过方案版本、执行前代码快照、验证和审查证据校验阶段转换，产物收尾支持恢复与取消。
 
-安装器仍统一接入必装组件 DocNexus，包括只选择 `nacos-config` 的安装；这属于安装策略，Nacos 读取脚本本身不调用 workflow 或 DocNexus。技术 / 上线方案的生效模板由 DocNexus 保存，首次按用户样例创建；包内审查、开发模板用于导入知识库，不是运行时的回退来源。
+完整工作流自动接入 DocNexus。三个查询能力单元均可独立选装，安装和查询各自只依赖本工具需要的组件。技术 / 上线方案的生效模板由 DocNexus 保存，首次按用户样例创建；包内审查、开发模板用于导入知识库，不是运行时的回退来源。
 
 图解见 [docs/architecture.html](architecture.html)，共享核心、数据归属与证据门禁见 [workflow/references/architecture.md](../workflow/references/architecture.md)。
 
@@ -177,7 +181,7 @@ workflow-run（安装器仓库）/
 
 `tests/test-skills-meta.mjs` 会检查：skill 的文件里出现了别的 skill 的路径（如 `md-to-wiki/scripts/…`、`workflow/scripts/…`），就必须在 `requires` 或 `optional` 里声明；`requires` 声明了就必须真的用到，而且不能成环。
 
-当前依赖关系：`workflow` Skill 负责入口编排，其 `lib/` 提供共享核心（项目配置、需求、运行、文档与产物模型），`scripts/` 保留对外命令路径；`dev`、`project-review`、两个文档 skill 依赖它；`dev` 还依赖 `project-review`（自审必做，要读它的审查清单）；`database-query`、`md-to-wiki` 也自动带上 workflow，以复用统一开工检查；wiki 凭据只由 `md-to-wiki` 的脚本读取，其他 skill 拉 PRD 统一调用 `upload.mjs get`。
+当前依赖关系：`workflow` Skill 负责入口编排，其 `lib/` 提供共享核心（项目配置、需求、运行、文档与产物模型），`scripts/` 保留对外命令路径；`dev`、`project-review`、两个文档 skill 依赖它；`dev` 还依赖 `project-review`（自审必做，要读它的审查清单）；`md-to-wiki` 自动带上 workflow，Nacos、数据库和代码图谱按各自清单独立安装；wiki 凭据只由 `md-to-wiki` 的脚本读取，其他 skill 拉 PRD 统一调用 `upload.mjs get`。
 
 dev 与 project-review 的 SKILL.md 保留门禁、步骤路由、必要命令和结果去向；进入阶段前才读取对应 reference 的小节。dev 的开工、调研方案、实现验证、审查交付和缺陷修复分开加载；审查的方法、复核、报告与后续也分开加载。完整流程的步骤编号、用户选择、运行状态与正式产物规则沿用原协议，必守规则不藏在脚本注释中。
 

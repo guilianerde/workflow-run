@@ -4,7 +4,7 @@
 
 ## 快速开始
 
-需要 **Node.js >= 22.13** 与 npm（DocNexus 为必装组件）。只用 npx 安装，在项目根执行（以当前目录为项目根；Windows 要在管理员终端里运行）。推荐全量安装：
+需要 **Node.js >= 22.13** 与 npm。完整工作流会自动接入 DocNexus。只用 npx 安装，在项目根执行（以当前目录为项目根；Windows 要在管理员终端里运行）。推荐全量安装：
 
 ```
 npx @rowansenne/workflow-run@latest --with-codegraph
@@ -32,7 +32,27 @@ npx @rowansenne/workflow-run@latest --envs all --skip-db --yes --copy
 npx @rowansenne/workflow-run@latest --envs claude --skip-db --yes
 ```
 
-`--with-docnexus` 表示强制更新 DocNexus，首次安装时无需额外指定；默认缺失即安装，已安装则复用。未跳过数据库配置且本机没有已有连接时，`--yes` 会报错，应改用交互安装或加 `--skip-db`。
+`--with-docnexus` 表示强制更新 DocNexus，安装完整工作流时缺失即安装，已有则复用。纯查询工具默认跳过 DocNexus。未跳过数据库配置且本机没有已有连接时，`--yes` 会报错，应改用交互安装或加 `--skip-db`。
+
+### 单独安装查询能力和切换独立入口
+
+在目标项目执行以下命令后即可配置并使用对应工具。也可在 `--skills` 后只写一个名称。数据库连接可稍后写入该工具的 `config.json`。图谱的 `tables`、`mq`、`jobs` 通过 Git 工作区文件扫描，调用方与影响面查询还需可用的索引及 CodeGraph 库。
+
+```sh
+npx @rowansenne/workflow-run --envs codex --skills nacos-config,database-query,code-graph --skip-db --yes
+```
+
+默认开放三个工具的独立 Skill。需要将 Nacos 仅供已注册的共享调用使用时，在目标项目的 `workflow-run/capabilities.json` 设置：
+
+```json
+{
+  "nacos-config": {
+    "standalone": { "visibleToAgent": false }
+  }
+}
+```
+
+执行 `workflow-run upgrade` 或重新安装后生效。设置为 `true` 或移除该覆盖，再执行升级即可恢复入口。连接配置、查询模块和共享挂载可继续使用。已安装 workflow 时，运行 `node <skills>/workflow/scripts/resolve.mjs tools` 查看公开的工具。Agent 刷新发现列表的时机由宿主决定。节点级挂载及输入见[运行协议](../workflow/references/graph-runner.md)。
 
 ### 子命令
 
@@ -154,11 +174,11 @@ npx @rowansenne/workflow-run@latest doctor --offline
 | ----------------------- | --------------------------------------------------------------------- |
 | `--envs`      | 环境列表，逗号分隔：`codex,claude,doubao,qwen,workbuddy`；`all` = 全部                       |
 | `--skip-db` | 跳过数据库连接配置（database-query 不生成 config.json）                             |
-| `--with-docnexus` | 强制将必装的 DocNexus 更新到最新版；默认缺失即安装、已有则复用（需 Node >= 22.13 与 npm） |
+| `--with-docnexus` | 显式安装或更新 DocNexus；完整工作流默认缺失即安装、已有则复用（需 Node >= 22.13 与 npm） |
 | `--with-codegraph` | 可选：接入 [CodeGraph](https://github.com/colbymchenry/codegraph) 代码图谱，见 [CodeGraph 集成](integrations.md) |
 | `--copy`      | 不建软链接，各环境独立拷贝一份完整 skills                                  |
 | `--skills <列表>` | 只装这些 skill（逗号分隔），自动带上 `requires` 依赖；之后可以再用 `--skills` 补装，已装的保留；`upgrade` 只升级装过的。不含 database-query 时不询问数据库 |
-| `--seed-templates` | 把自带的文档模板导入 DocNexus（已有的不覆盖）；接入 DocNexus 后文档类 skill 只从知识库取模板。每次安装 / 升级都会自动执行 |
+| `--seed-templates` | 把自带的文档模板导入 DocNexus（已有的不覆盖）；接入 DocNexus 后文档类 skill 只从知识库取模板。工作流安装或升级时自动执行 |
 | `--uninstall` | 按安装清单卸载本项目装的 skills 与链接，见下方「卸载」 |
 | `--offline` | `doctor` 不测试数据库连通性 |
 | `--yes`        | 非交互：自动使用已有数据库配置（依次查找 `.codex/database-query/config.json` 与各环境已安装的 `database-query/config.json`）；都没有且未 `-SkipDb` 时报错退出 |

@@ -232,12 +232,12 @@ function args(argv) {
     if (v === undefined || v.startsWith('--')) fail(`参数 ${k} 缺少值`);
     if (k === '--file') o.files.push(v); else o[names[k]] = v;
   }
-  if (o.files.length && o.conn) fail('--file 与 --conn 不能同时使用');
   return o;
 }
 
-export async function main(argv, { cwd = process.cwd(), skillDir = SKILL_DIR, env = process.env } = {}) {
-  const o = args(argv);
+export async function readConfiguration(options, { cwd = process.cwd(), skillDir = SKILL_DIR, env = process.env } = {}) {
+  const o = { files: [], ...options };
+  if (o.files.length && o.conn) fail('--file 与 --conn 不能同时使用');
   const configPath = path.join(skillDir, 'config.json');
   let config = {};
   if (!o.files.length && fs.existsSync(configPath)) {
@@ -277,6 +277,10 @@ export async function main(argv, { cwd = process.cwd(), skillDir = SKILL_DIR, en
   for (const [k, v] of Object.entries(docs[0])) if (!o.key || k === o.key || k.startsWith(`${o.key}.`)) values[k] = maskValue(k, v);
   if (o.key && !Object.keys(values).length) fail('所选配置中未找到指定 key');
   return { source: { ...result.source, ...selected }, values, notice: '单个远程配置快照；未计算 Spring 运行时覆盖、灰度和动态刷新。敏感字段已按名称脱敏。' };
+}
+
+export async function main(argv, context) {
+  return readConfiguration(args(argv), context);
 }
 
 if (process.argv[1] && fs.existsSync(process.argv[1]) && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) {

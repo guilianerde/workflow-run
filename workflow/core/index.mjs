@@ -1,13 +1,20 @@
+import fs from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { createRunner } from './runner.mjs';
+import { copyDeclarations } from './assembly.mjs';
+import { builtins } from '../flows/index.mjs';
+import { projectUnits } from '../integrations/query-units.mjs';
 
 import { changeRun, readRun, runState, startRun } from '../lib/runs.mjs';
 import {
   bind as bindRequirement,
+  linkGraphRun,
   reindex as reindexRequirements,
   which as whichRequirement,
 } from '../lib/requirements.mjs';
 import { abortFinalization, finalizeArtifact, resumeFinalization } from '../lib/artifact-finalize.mjs';
-import { codeSnapshot } from '../lib/code-snapshot.mjs';
+import { codeSnapshot, hash } from '../lib/code-snapshot.mjs';
 import { WORKFLOW_ERROR_CODES, WorkflowError, toWorkflowError } from './errors.mjs';
 import {
   createCodeHandoff,
@@ -16,6 +23,8 @@ import {
 } from './review-handoff.mjs';
 
 export { WORKFLOW_ERROR_CODES, WorkflowError };
+export { createRunner, builtins };
+export { contract, compileAssembly } from './assembly.mjs';
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const invalid = (message, details) => {
@@ -72,16 +81,37 @@ function normalizeRoot(root) {
   return path.resolve(root);
 }
 
-export function createWorkflow({ root, documentPolicy } = {}) {
+export async function loadRunner(root, supplied) {
   const projectRoot = normalizeRoot(root);
+  const file = path.resolve(projectRoot, supplied ?? 'workflow-run/assembly.mjs');
+  if (!supplied && !fs.existsSync(file)) return createRunner({ root: projectRoot, core: builtins });
+  const digest = hash(fs.readFileSync(file));
+  const url = pathToFileURL(file);
+  url.searchParams.set('version', digest);
+  const loaded = (await import(url)).default;
+  const core = typeof loaded === 'function' ? await loaded(copyDeclarations(builtins), projectUnits(projectRoot)) : loaded;
+  if (!core?.workflows) throw new Error('装配模块须默认导出核心定义或接收 builtins 的装配函数');
+  return createRunner({ root: projectRoot, core: { ...core, version: [core.version ?? null, digest] } });
+}
+
+export function createWorkflow({ root, documentPolicy, assembly = builtins } = {}) {
+  const projectRoot = normalizeRoot(root);
+  let runner;
   if (documentPolicy !== undefined && (typeof documentPolicy !== 'object' || documentPolicy === null || typeof documentPolicy.validate !== 'function')) {
     invalid('documentPolicy 必须提供 validate 方法');
   }
 
   return Object.freeze({
     root: projectRoot,
+    get flows() { return runner ??= createRunner({ root: projectRoot, core: assembly }); },
 
     requirements: Object.freeze({
+      linkRun(options) {
+        const { id, name, branch } = requireObject(options, 'requirements.linkRun');
+        requireRunId(id);
+        const graph = runner ??= createRunner({ root: projectRoot, core: assembly });
+        return invoke(() => linkGraphRun(projectRoot, graph.status(id), name, branch), WORKFLOW_ERROR_CODES.REQUIREMENT_NOT_READY);
+      },
       bind(options) {
         const { name = null, branch, base = null } = requireObject(options, 'requirements.bind');
         requireBranch(branch);

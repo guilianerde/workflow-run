@@ -17,7 +17,7 @@ node .agents/skills/nacos-config/scripts/config.mjs get --file src/main/resource
 
 按明确的 Namespace / Group / Data ID 获取单个配置，支持 Nacos 1.x / 2.x 兼容 API（默认 `1`）、2.x API（`--api-version 2`）和 3.x Client API（`--api-version 3`），输出脱敏属性和读取来源。只允许配置 GET 与登录 POST，不发布、不删除、不自动写入数据库连接；不模拟 Spring 完整的配置合并与运行时最终值。连接格式与协议说明见 [nacos-config/references/connection.md](../nacos-config/references/connection.md)。
 
-## DocNexus 文档库（必装）
+## DocNexus 文档库（完整工作流必需）
 
 接入支持 `--output-dir` 的 DocNexus format 7，在**业务项目根**执行安装和初始化：
 

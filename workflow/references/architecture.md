@@ -1,6 +1,6 @@
 # 架构、模块边界与统一读取模型
 
-本文对应 0.29.0（2026-10-28），包括独立 nacos-config、需求文档与 dev 显式触发规则；实现以代码与各 skill 的 skill.json 为准。
+新开发与修复由代码运行器加载流程装配。查询能力单元、独立入口和共享挂载按本文与[运行协议](graph-runner.md)执行。下文的分支元信息与文档门禁也服务于历史运行。
 
 内部程序调用的方法、错误与暂定边界见 [core-api.md](core-api.md)。
 
@@ -10,7 +10,11 @@
 
 `bin/skills.mjs` 从各目录的 `skill.json` 发现当前 9 个 skills，以 `requires` 展开必需依赖，`optional` 标记可选协作；`userFiles` 决定升级保留范围，`templates` 声明知识模板，`docnexus` 声明分类。`package.json.files` 决定 npm 分发内容。默认在 `.agents/skills/` 安装完整文件，其他环境逐 skill 建相对链接；`--copy` 或链接失败时改用拷贝。安装清单记录分发文件 hash，手改文件升级前备份，用户配置不覆盖。
 
-DocNexus 在安装环节必装，即使只选择 nacos-config 也会接入；Nacos 的读取脚本本身没有 workflow / DocNexus 运行依赖。DocNexus 自带的入口、召回等 skills 单独链接给宿主，不计入本包的 9 个 skills。
+完整工作流安装时接入 DocNexus。只选 Nacos、数据库或代码图谱时，各工具按自己的配置和运行条件工作。DocNexus 自带的入口、召回等 skills 单独链接给宿主，不计入本包的 9 个 skills。
+
+## 能力单元与其他未挂载能力
+
+每个查询单元在自己的目录内维护查询实现、独立 CLI 和挂载模块。`standalone.visibleToAgent` 决定正式独立入口是否向宿主公开，运行 `resolve.mjs tools` 可查询当前目录。`shared` 决定按名调用的层级和可见范围，`steps` 和节点验收决定何时必须取得结果。“其他未挂载能力”指独立入口的用法，同一单元可以同时接受共享调用。关闭独立入口后仍可通过已有挂载调用。
 
 ## 两条执行路径
 
@@ -19,7 +23,7 @@ DocNexus 在安装环节必装，即使只选择 nacos-config 也会接入；Nac
 | 开发、正式审查、技术 / 上线方案 | 宿主 → 流程 skill → workflow/scripts → workflow/lib；按需调用能力型 skills 或 DocNexus | 正式需求产物与 meta.json；按执行协议记录 runs |
 | 读取 Nacos 参数 | 宿主 → nacos-config → config.mjs → 所选 Nacos 配置接口 | 默认仅返回脱敏快照，不绑定需求、不创建运行、不落盘原文 |
 
-dev / project-review 可在已有流程中按需调用 nacos-config，读取结果作为配置证据；独立查询不自动启动完整工作流。能力型 skill 的 SQL、HTTP、CodeGraph 执行逻辑不因共享核心存在而搬进 lib。
+流程代码可按名调用挂载模块并记录当轮子操作。Agent 也可使用独立入口提交调查材料。B2 的 Nacos 示范装配将查询直接交给根因分析并校验当轮证据。
 
 dev / project-review 的 SKILL.md 只保留触发边界、门禁、步骤路由、必要命令和结果去向。方法细节按阶段保存在各自 references 中，进入阶段前只读对应小节，避免开工加载全部方法。F1～F8、B1～B5 与审查第 1～9 步编号不变；报告选择、快速通道、完成标记等关键约束在入口可见，具体执行仍由阶段说明和共享状态协议约束。
 
@@ -67,9 +71,9 @@ lib 不依赖 scripts；纯模型不依赖 I/O。读侧不调用 reindex 或推�
 
 `lib/capabilities.mjs` 集中探测接入，`resolve.mjs status` 输出本轮能力快照（ready / blockers、通道、模板解析结果），`references/capabilities.md` 定义依赖 workflow 的 Skill 共用的失败处理。CodeGraph 的库探测通过其 status 命令交给能力适配器，lib 不导入 Skill 执行脚本。新会话或环境变化时刷新，不持久化个人能力状态到需求元信息。
 
-DocNexus 是必装组件：安装器缺失即接入，安装失败不报告完成；已有组件默认复用，`--with-docnexus` 强制更新。模板只从知识库读取，包内模板仅用于导入。知识查询失败不作为空结果继续。CodeGraph、wiki、数据库仍按共享规则选择增强通道；必需目标、需求绑定和语句拦截按各自语义处理。
+默认完整流程需要 DocNexus，安装器缺失即接入，安装失败不报告完成；已有组件默认复用，`--with-docnexus` 强制更新。模板只从知识库读取，包内模板仅用于导入。知识查询失败不作为空结果继续。CodeGraph、wiki、数据库仍按共享规则选择增强通道；必需目标、需求绑定和语句拦截按各自语义处理。
 
-nacos-config 独立按需读取，不属于 capabilities.mjs 集中探测的通道。`inspect` 仅列本地 application / bootstrap 候选与命名连接；`get` 才验证远端网络、鉴权和指定配置。项目画像 `config_center: nacos` 只说明项目使用的配置中心，不代表已有 Nacos 连接、鉴权通过或运行时配置已核实。
+nacos-config 独立按需读取。流程启动快照记录本地 Nacos 查询入口是否已安装。`inspect` 仅列本地 application / bootstrap 候选与命名连接；`get` 才验证远端网络、鉴权和指定配置。项目画像 `config_center: nacos` 只说明项目使用的配置中心，不代表已有 Nacos 连接、鉴权通过或运行时配置已核实。
 
 `config.mjs` 处理 YAML / properties、本地属性与环境变量占位符、显式 profile、指定文件的覆盖顺序和脱敏输出；YAML 解析依赖装在 nacos-config 目录。连接可来自所选文件，或本机 `config.json` 中的命名连接，两者互斥。配置请求仅 GET，POST 仅用于登录；token 不落盘。输出标明 Namespace、Group、Data ID、时间和内容摘要，不模拟完整 Spring 配置合并、灰度或刷新，也不自动生成数据库连接。协议和字段见 `<skills>/nacos-config/references/connection.md`（该 skill 未安装时不可用）。
 

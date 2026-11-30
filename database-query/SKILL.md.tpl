@@ -5,7 +5,7 @@ description: "Query the project database via SQL and report results. Use when th
 
 # Database Query
 
-**开工能力**：先运行 `node <skills>/workflow/scripts/resolve.mjs status`，按 `<skills>/workflow/references/capabilities.md` 选择本轮能力与模板；同一项目链路复用已有快照，失败统一按该规则处理。
+直接使用本工具的连接配置和数据库客户端。按所选连接验证权限，结果沿用下述只读、超时与脱敏规则。
 
 查询本项目数据库并结构化返回结果。默认只读；只读连接上**任何**写操作都不执行。
 
@@ -95,7 +95,3 @@ node <skills>/database-query/scripts/query.mjs --schema --tables a,b --indexes  
 
 - 查询结果默认只在对话内输出，不落盘。
 - 用户明确要求导出时写入 `workflow-run/tmp/database-query/result-<YYYYMMDD-HHmmss>.csv`（已被 gitignore），并告知路径。
-
-## 终端命令
-
-本 skill 给出的 `node …`、`git …` 命令在 bash、zsh、PowerShell 里写法一样，原样运行即可。需要自己写其他终端命令时，先看本机的系统和终端：`node <skills>/workflow/scripts/resolve.mjs env`（安装时记录，一次对话查一次就够；`resolve.mjs profile` / `status` 的输出里也带着 `env`；没装 workflow skill 时没有这条命令，按你所在的环境写）。按输出的 `os`、`shell`、`note` 写命令，不要再用 `uname`、`$PSVersionTable`、`ver` 之类去探测。

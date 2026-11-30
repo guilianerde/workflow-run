@@ -17,10 +17,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { seedTemplates, updateTemplates } from './seed-templates.mjs';
-import { TPL_DIR, PKG, ENV_NAMES, CANON_DIR, LINK_ENVS, HOME, SKILLS, resolveSkillSelection, step, ok, warn, CliError, fail, isAdminTerminal } from './lib/core.mjs';
+import { standaloneVisibility } from './skills.mjs';
+import { TPL_DIR, PKG, ENV_NAMES, CANON_DIR, LINK_ENVS, HOME, SKILLS, SKILL_LIST, findManifests, resolveSkillSelection, step, ok, warn, CliError, fail, isAdminTerminal } from './lib/core.mjs';
 import { ask, closePrompt } from './lib/prompt.mjs';
 import { findExistingDbConfig, getDb } from './lib/db.mjs';
-import { report, installSkills, linkSkills, updateGitignore, setupHome, recordEnv } from './lib/install.mjs';
+import { report, installSkills, linkSkills, updateGitignore, setupHome, recordEnv, visibilityChanged } from './lib/install.mjs';
 import { setupCodeGraph } from './lib/codegraph.mjs';
 import { uninstall } from './lib/uninstall.mjs';
 import { writeArtifactContext } from './lib/artifact-context.mjs';
@@ -31,10 +32,11 @@ import { docsRepo } from './lib/docsrepo.mjs';
 import { findLegacy, legacyMessage } from './lib/legacy.mjs';
 
 // ---------------------------------------------------------------- 参数
-const COMMANDS = ['init', 'upgrade', 'doctor', 'uninstall', 'seed-templates', 'report', 'feedback', 'view', 'docs-repo'];
+const COMMANDS = ['init', 'upgrade', 'doctor', 'uninstall', 'seed-templates', 'report', 'feedback', 'view', 'docs-repo', 'flow'];
 const HELP = `用法: workflow-run [命令] [选项]
 
 命令：
+  flow <动作>          运行代码装配的流程。flow --help 查看启动、答复与恢复命令
   init（默认）         安装或重装 skills
   upgrade              按安装清单里的环境与模式非交互升级到当前版本（保留数据库配置等用户配置；skills 文件一律更新为新版，手改过的先备份到 workflow-run/tmp/upgrade-backup/）；
                        加 --with-docnexus 时把 DocNexus 包也升到最新版（@latest），刷新 skill 链接与 CLAUDE.md / AGENTS.md 段落，并导入新增的文档模板（只新增，不覆盖已有模板）；不加则复用已安装的 DocNexus；缺失时自动安装，并导入新增模板
@@ -51,7 +53,7 @@ init 选项：
   --envs <列表>        环境，逗号分隔：codex,claude,doubao,qwen,workbuddy；all = 全部（不传则交互选择）
   --skip-db            跳过数据库连接配置
   --yes                非交互：使用已有数据库配置；都没有且未 --skip-db 时报错退出
-  --with-docnexus      强制更新必装的 DocNexus 到最新版（默认缺失即安装、已安装则复用；运行环境在 .docnexus/，需 Node >= 22.13 与 npm）
+  --with-docnexus      显式安装或更新 DocNexus（工作流安装时自动接入；独立查询工具默认跳过）
   --with-codegraph     同时接入 CodeGraph 代码图谱：没有 codegraph 命令时 npm 全局安装，为 claude / codex 写项目级 MCP 配置，并建本项目索引（.codegraph/）
   --copy               不用软链接，各环境独立拷贝
   --skills <列表>      只装这些 skill（逗号分隔），自动带上 skill.json 里 requires 声明的依赖；缺省为全部
@@ -105,7 +107,10 @@ function parseArgs(argv) {
       case '-v': case '--version': console.log(PKG.version); process.exit(0); break;
       case '-h': case '--help': console.log(HELP); process.exit(0); break;
       default:
-        if (!cmdGiven && COMMANDS.includes(a)) { o.cmd = a; cmdGiven = true; break; }
+        if (!cmdGiven && COMMANDS.includes(a)) {
+          if (a === 'flow') return { ...o, cmd: a, flowArgs: argv.slice(i + 1) };
+          o.cmd = a; cmdGiven = true; break;
+        }
         if (o.cmd === 'docs-repo' && !o.url && !a.startsWith('-')) { o.url = a; break; }
         fail(`未知参数: ${a}\n${HELP}`);
     }
@@ -140,6 +145,10 @@ async function resolveEnvs(o) {
 // ================================================================= main
 async function main() {
   let o = parseArgs(process.argv.slice(2));
+  if (o.cmd === 'flow') {
+    const { main: flow } = await import('../workflow/scripts/flow.mjs');
+    return flow(['--root', o.root, ...o.flowArgs]);
+  }
   // 旧包 skills-init 留下的数据目录 / 安装清单：给出改名命令后停下，不自动迁移
   const legacy = findLegacy(o.root);
   if (legacy.block.length) fail(legacyMessage(legacy));
@@ -191,14 +200,18 @@ async function main() {
   ${again}`);
   }
   if (o.cmd === 'upgrade') o = upgradeOptions(o);
-  step('检查必装组件 DocNexus 的依赖');
-  checkNodeForDocNexus();
-
+  const visibility = standaloneVisibility(o.root, SKILL_LIST);
   const sel = await resolveEnvs(o);
   step(`目标环境：${sel.join(' ')}`);
   let skills;
   try { skills = o.skills ? resolveSkillSelection(o.skills.split(/[,，\s]+/).filter(Boolean)) : SKILLS; } catch (e) { fail(e.message); }
   if (o.skills) step(`安装的 skill：${skills.join(' ')}（含 requires 依赖）`);
+  const workflowSelected = skills.includes('workflow');
+  const needsDocNexus = workflowSelected || o.withDocNexus;
+  if (needsDocNexus) {
+    step('检查 DocNexus 的依赖');
+    checkNodeForDocNexus();
+  }
   // 不装 database-query 时不必询问数据库连接
   if (!skills.includes('database-query')) o.skipDb = true;
 
@@ -210,7 +223,7 @@ async function main() {
     db = await getDb(o);
   }
 
-  cleanupLegacyDocNexus(o.root);
+  if (needsDocNexus) cleanupLegacyDocNexus(o.root);
 
   // 安装目标：单一来源模式下 .agents/skills 只装一次，其余环境建链接；--copy 时各环境各装一份
   const targets = [];
@@ -223,7 +236,7 @@ async function main() {
     for (const [env, dir] of Object.entries(LINK_ENVS)) if (sel.includes(env)) links.push([env, dir]);
   }
 
-  const ctx = { root: o.root, yes: o.yes, envs: sel, mode: o.copy ? 'copy' : 'symlink', skills };
+  const ctx = { root: o.root, yes: o.yes, envs: sel, mode: o.copy ? 'copy' : 'symlink', skills, visibility };
   for (const [name, dir] of targets) {
     const abs = path.resolve(o.root, dir);
     step(`安装到 ${name}  ->  ${abs}`);
@@ -233,22 +246,29 @@ async function main() {
     step(`链接 ${name}  ->  ${path.join(o.root, dir)}`);
     if (!linkSkills(o.root, name, dir, skills)) await installSkills(path.join(o.root, dir), db, { ...ctx, mode: 'copy-fallback' });
   }
+  for (const { base, m } of findManifests(o.root)) {
+    if (visibilityChanged(m, visibility)) await installSkills(base, null, { ...ctx, envs: m.envs, mode: m.mode, skills: [] });
+  }
   closePrompt(); // 模板冲突时可能还要询问，装完再关
 
   updateGitignore(o.root, o.withCodeGraph);
-  setupHome(o.root);
-  recordEnv(o.root);
-  writeArtifactContext(o.root, sel);
-  if (o.withDocNexus || !docnexusConnected(o.root)) {
-    if (setupDocNexus(o.root, sel) !== 'ok') fail('必装组件 DocNexus 接入失败，安装未完成。修复上方错误后重新运行安装命令。');
-  } else refreshDocNexusLinks(o.root, sel);
-  const codegraph = o.withCodeGraph ? setupCodeGraph(o.root, sel) : 'skipped';
-  step('导入文档模板到 DocNexus（只新增，已有模板不动）');
-  try {
-    const r = seedTemplates(o.root, TPL_DIR, { ok, warn, version: PKG.version, skills: installedSkills(o.root), quietSkip: true });
-    saveTemplateRecords(o.root, r.records);
-    if (r.failed.length) fail('必需文档模板导入失败，安装未完成。修复后运行 npx @rowansenne/workflow-run seed-templates 重试。');
-  } catch (e) { fail(e.message); }
+  if (workflowSelected) {
+    setupHome(o.root);
+    recordEnv(o.root);
+    writeArtifactContext(o.root, sel);
+  }
+  if (needsDocNexus) {
+    if (o.withDocNexus || !docnexusConnected(o.root)) {
+      if (setupDocNexus(o.root, sel) !== 'ok') fail('必装组件 DocNexus 接入失败，安装未完成。修复上方错误后重新运行安装命令。');
+    } else refreshDocNexusLinks(o.root, sel);
+    step('导入文档模板到 DocNexus（只新增，已有模板不动）');
+    try {
+      const r = seedTemplates(o.root, TPL_DIR, { ok, warn, version: PKG.version, skills: installedSkills(o.root), quietSkip: true });
+      saveTemplateRecords(o.root, r.records);
+      if (r.failed.length) fail('必需文档模板导入失败，安装未完成。修复后运行 npx @rowansenne/workflow-run seed-templates 重试。');
+    } catch (e) { fail(e.message); }
+  }
+  const codegraph = o.withCodeGraph ? setupCodeGraph(o.root, visibility.get('code-graph') === false ? [] : sel) : 'skipped';
 
   if (sel.includes('workbuddy') && skills.includes('dev')) installWorkBuddyDevCommand(o.root);
 
@@ -260,12 +280,11 @@ async function main() {
   console.log('  workbuddy : WorkBuddy 打开本项目目录后读取 .codebuddy/skills（项目级优先于用户级）；DocNexus 段落写在 AGENTS.md');
   if (db) ok('database-query 连接已生成并写入；凭据已加入 .gitignore，请勿提交。');
   else if (fs.existsSync(path.join(o.root, CANON_DIR, 'database-query', 'config.json'))) ok('database-query/config.json 已存在，保留不动。');
-  else warn('注意：本次未写入数据库连接。可重跑补配，或手动放置 database-query/config.json（已有的保留不动）。');
-  warn('注意：md-to-wiki 的 wiki 连接（wiki-config.json）默认留空（enabled=false），未配置前 md-to-wiki 与 create-*-md-doc 的 --prd 增强不启动。');
-  warn('        启用方法：填写 .agents/skills/md-to-wiki/wiki-config.json（enabled: true + base_url + api_token），或接入对应环境的 wiki MCP。重跑不会覆盖已填写的配置。');
-  ok('DocNexus 已接入：dev / project-review 会按 docnexus-recall 查项目约定；文档类 skill 只从 workflow-run/docnexus/library/templates/ 取模板；任何写入 DocNexus 的操作都需你授权。');
+  else if (skills.includes('database-query')) warn('本次未写入数据库连接，可重跑补配，或手动放置 database-query/config.json。');
+  if (skills.includes('md-to-wiki')) warn('wiki 连接默认留空。填写 md-to-wiki/wiki-config.json 或接入 wiki MCP 后可使用。');
+  if (needsDocNexus) ok('DocNexus 已接入，写入知识库须经用户授权。');
   // 已接入 DocNexus：缺模板时文档类 skill 会停下来要求导入；默认模板有新版时提示更新或合并
-  if (docnexusConnected(o.root)) reportTemplateStatus(o.root);
+  if (needsDocNexus) reportTemplateStatus(o.root);
   if (codegraph === 'failed') warn('注意：CodeGraph 接入失败（见上方输出），其他 skills 不受影响；skills 会退回 grep / 读文件；修复后可重跑（加 --with-codegraph）。');
   const keep = '（skills 目录里的文件以安装包为准；项目定制请放到 workflow/profile.json、DocNexus（文档模板只能在这里定制）或 CLAUDE.md / AGENTS.md）';
   if (report.overwritten.length || report.removed.length) {
@@ -277,7 +296,7 @@ async function main() {
   if (report.unlisted.length) {
     ok(`${report.unlistedDirs.join('、')} 里没有安装清单，${report.unlisted.length} 个和新版不同的文件已备份到 ${report.backupDir}/ 后覆盖（无从判断是否手改过）`);
   }
-  console.log('先运行 /workflow profile 填写项目画像；说明见 workflow-run README。');
+  if (workflowSelected) console.log('先运行 /workflow profile 填写项目画像；说明见 workflow-run README。');
   return codegraph === 'failed' ? 1 : 0;
 }
 

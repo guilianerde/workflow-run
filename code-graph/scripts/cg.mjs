@@ -33,7 +33,7 @@ const git = (root, args) => spawnSync('git', args, { cwd: root, encoding: 'utf8'
 export function loadLibrary(root) {
   const [maj, min] = process.versions.node.split('.').map(Number);
   if (maj < 22 || (maj === 22 && min < 5)) {
-    return { ok: false, error: 'node_too_old', hint: `代码图谱脚本需要 Node >= 22.5（当前 ${process.versions.node}）：改用 codegraph CLI（见 workflow/references/codegraph.md）` };
+    return { ok: false, error: 'node_too_old', hint: `代码图谱脚本需要 Node >= 22.5（当前 ${process.versions.node}）：改用 codegraph CLI` };
   }
   const candidates = function* () {
     if (process.env.CODEGRAPH_LIB) yield process.env.CODEGRAPH_LIB;
@@ -82,12 +82,15 @@ export function openGraph(root, { sync = true } = {}) {
 
 // ---------------------------------------------------------------- 源码里的注解（Java / Kotlin）
 
-const fileCache = new Map();
+// 一次查询内复用源码。CLI、长驻宿主和重试都从当轮工作区读取。
+let fileCache;
 function lines(root, file) {
-  if (!fileCache.has(file)) {
-    try { fileCache.set(file, fs.readFileSync(path.join(root, file), 'utf8').split(/\r?\n/)); } catch { fileCache.set(file, []); }
-  }
-  return fileCache.get(file);
+  const absolute = path.join(root, file);
+  if (fileCache?.has(absolute)) return fileCache.get(absolute);
+  let content;
+  try { content = fs.readFileSync(absolute, 'utf8').split(/\r?\n/); } catch { content = []; }
+  fileCache?.set(absolute, content);
+  return content;
 }
 
 // 声明行及其上方连续的注解（Java 的注解可能写在声明行之前，也可能被索引算进声明的起始行）
@@ -150,8 +153,9 @@ export function entryOf(root, cg, node) {
 // ---------------------------------------------------------------- 源码扫描（不需要索引）
 
 function sourceFiles(root, exts) {
-  const r = git(root, ['ls-files', '-co', '--exclude-standard', ...exts.map((e) => `*${e}`)]);
-  return r.status === 0 ? r.stdout.split('\n').filter(Boolean) : [];
+  const r = git(root, ['ls-files', '-zco', '--exclude-standard', '--', ...exts.map((e) => `*${e}`)]);
+  if (r.status !== 0) throw new Error('源码查询需要可读的 Git 工作区，以及可执行的 git ls-files');
+  return r.stdout.split('\0').filter(Boolean);
 }
 
 export const TEST_FILE = /(^|\/)(src\/test|tests?|__tests__)\/|(Tests?|IT)\.(java|kt)$|\.(test|spec)\.[cm]?[jt]sx?$|_test\.go$|(^|\/)test_[^/]+\.py$/;
@@ -348,6 +352,56 @@ export function entry(root, cg, { symbol, file, depth = 4 }) {
 
 // ---------------------------------------------------------------- CLI
 
+const commands = {
+  impact: ['diff', 'base', 'depth', 'noSync'], entry: ['symbol', 'file', 'depth', 'noSync'],
+  mq: ['topic'], jobs: [], tables: ['table'], status: [],
+};
+export function validGraphQuery(q) {
+  if (!q || typeof q.command !== 'string' || !Object.hasOwn(commands, q.command)) return false;
+  if (!Object.keys(q).every(k => k === 'command' || commands[q.command].includes(k))) return false;
+  if (q.depth !== undefined && (!Number.isSafeInteger(q.depth) || q.depth <= 0)) return false;
+  if (q.noSync !== undefined && typeof q.noSync !== 'boolean') return false;
+  if (['diff','base','symbol','file','topic','table'].some(k => k in q && !(typeof q[k] === 'string' && q[k].trim()))) return false;
+  if (q.command === 'entry') return !!q.symbol;
+  if (q.command === 'impact') return !!q.base !== !!q.diff && (!q.diff || q.diff.includes('...'));
+  return true;
+}
+
+export function queryGraph(root, request) {
+  if (!validGraphQuery(request)) throw new Error('代码图谱查询参数不符合命令要求');
+  const previous = fileCache;
+  fileCache = new Map();
+  try { return readGraph(root, request); }
+  catch (error) { return { ok: false, error: 'query_failed', hint: error.message }; }
+  finally { fileCache = previous; }
+}
+
+function readGraph(root, request) {
+  const { command: cmd, symbol: arg, ...opts } = request;
+  if (cmd === 'mq') {
+    const r = scanMq(root);
+    const f = (t) => !opts.topic || t === opts.topic;
+    return { ok: true, consumers: r.consumers.filter((c) => c.topics.some(f) || (!opts.topic)), producers: r.producers.filter((p) => f(p.topic)) };
+  }
+  if (cmd === 'jobs') return { ok: true, jobs: scanJobs(root) };
+  if (cmd === 'tables') {
+    const all = scanTables(root);
+    return { ok: true, statements: opts.table ? all.filter((s) => s.tables.includes(opts.table.toLowerCase())) : all };
+  }
+  if (cmd === 'status') {
+    const lib = loadLibrary(root);
+    return { ok: true, indexed: fs.existsSync(path.join(root, '.codegraph')), library: lib.ok ? { version: lib.version, from: toPosix(lib.from) } : { error: lib.error, hint: lib.hint } };
+  }
+
+  const g = openGraph(root, { sync: !opts.noSync });
+  if (!g.ok) return g;
+  try {
+    const r = cmd === 'impact' ? impact(root, g.cg, opts) : entry(root, g.cg, { symbol: arg, file: opts.file, depth: opts.depth });
+    if (r.ok) r.codegraph = { version: g.version, warnings: g.warnings };
+    return r;
+  } finally { g.cg.close(); }
+}
+
 function main(argv) {
   let root = process.cwd();
   const opts = {}; const pos = [];
@@ -359,38 +413,17 @@ function main(argv) {
     else if (a === '--no-sync') opts.noSync = true;
     else pos.push(a);
   }
-  const [cmd, arg] = pos;
-  const print = (o) => { console.log(JSON.stringify(o, null, 2)); return o.ok === false ? (['no_index', 'no_library', 'node_too_old', 'load_failed', 'open_failed'].includes(o.error) ? 2 : 1) : 0; };
-  const usage = () => { console.error('用法: cg.mjs status | impact (--diff <base>...<head> | --base <分支>) [--depth n] | entry <符号> [--file f] [--depth n] | mq [--topic t] | jobs | tables [--table t]'); return 1; };
-  if (opts.depth !== undefined && !(opts.depth > 0)) return usage();
-
-  if (cmd === 'mq') {
-    const r = scanMq(root);
-    const f = (t) => !opts.topic || t === opts.topic;
-    return print({ ok: true, consumers: r.consumers.filter((c) => c.topics.some(f) || (!opts.topic)), producers: r.producers.filter((p) => f(p.topic)) });
+  const [command, symbol] = pos;
+  const request = { command, ...opts, ...(symbol && { symbol }) };
+  if (!validGraphQuery(request)) {
+    console.error('用法: cg.mjs status | impact (--diff <base>...<head> | --base <分支>) [--depth n] | entry <符号> [--file f] [--depth n] | mq [--topic t] | jobs | tables [--table t]');
+    return 1;
   }
-  if (cmd === 'jobs') return print({ ok: true, jobs: scanJobs(root) });
-  if (cmd === 'tables') {
-    const all = scanTables(root);
-    return print({ ok: true, statements: opts.table ? all.filter((s) => s.tables.includes(opts.table.toLowerCase())) : all });
-  }
-  if (cmd === 'status') {
-    const lib = loadLibrary(root);
-    return print({ ok: true, indexed: fs.existsSync(path.join(root, '.codegraph')), library: lib.ok ? { version: lib.version, from: toPosix(lib.from) } : { error: lib.error, hint: lib.hint } });
-  }
-  if (cmd !== 'impact' && cmd !== 'entry') return usage();
-  if (cmd === 'impact' && !opts.diff === !opts.base) return usage();
-  if (cmd === 'impact' && opts.diff && !opts.diff.includes('...')) return usage();
-  if (cmd === 'entry' && !arg) return usage();
-
-  const g = openGraph(root, { sync: !opts.noSync });
-  if (!g.ok) return print(g);
-  try {
-    const r = cmd === 'impact' ? impact(root, g.cg, opts) : entry(root, g.cg, { symbol: arg, file: opts.file, depth: opts.depth });
-    if (r.ok) r.codegraph = { version: g.version, warnings: g.warnings };
-    return print(r);
-  } finally { g.cg.close(); }
+  const result = queryGraph(root, request);
+  console.log(JSON.stringify(result, null, 2));
+  if (result.ok !== false) return 0;
+  return ['no_index', 'no_library', 'node_too_old', 'load_failed', 'open_failed'].includes(result.error) ? 2 : 1;
 }
 
-const invoked = process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url));
+const invoked = process.argv[1] && fs.existsSync(process.argv[1]) && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url));
 if (invoked) process.exit(main(process.argv.slice(2)));

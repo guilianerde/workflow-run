@@ -60,8 +60,11 @@ export function pruneSkill(base, skill, prevSkill, entry, root) {
 
 // ctx: { root, yes, envs, mode, skills }；skills 为本次要装的 skill（--skills 子集加依赖，缺省为全部）
 export async function installSkills(base, db, ctx) {
-  const selected = ctx.skills ?? SKILLS;
   const prev = readManifest(base);
+  const selected = new Set(ctx.skills ?? SKILLS);
+  if (visibilityChanged(prev, ctx.visibility)) {
+    for (const id of Object.keys(prev.skills)) if (SKILLS.includes(id)) selected.add(id);
+  }
   const unlistedBefore = report.unlisted.length;
   const manifest = { installer: PKG.name, version: PKG.version, installedAt: new Date().toISOString(), envs: ctx.envs, mode: ctx.mode, skills: {}, templates: prev?.templates ?? {} };
   for (const skill of selected) {
@@ -82,6 +85,8 @@ export async function installSkills(base, db, ctx) {
     }
     const prevSkill = prev?.skills?.[skill];
     const entry = { files: {}, userFiles: {} };
+    const visible = ctx.visibility?.get(skill);
+    if (visible !== undefined) entry.standalone = { visibleToAgent: visible };
     const notes = [];
     // skill 自己的文件 + skill.json 中 shared 声明的共享文件（源在仓库 shared/，装到 references/ 下）
     const sources = walk(srcDir).map((rel) => ({ rel, src: path.join(srcDir, rel) }));
@@ -92,6 +97,11 @@ export async function installSkills(base, db, ctx) {
       const outRel = rel.endsWith('.tpl') ? rel.slice(0, -4) : rel;
       const key = `${skill}/${toPosix(outRel)}`;
       const dst = path.join(dstDir, outRel);
+      if (visible === false && outRel === 'SKILL.md') {
+        if (lstat(dst)?.isSymbolicLink()) fail(`独立入口为外部软链接，无法收起：${dst}`);
+        if (!prevSkill?.files?.[outRel]) pruneFile(dst, null, dstDir, toPosix(path.relative(ctx.root, dst)), ctx.root);
+        continue;
+      }
       if (!(key in USER_FILES)) {
         const content = fs.readFileSync(src);
         const relPosix = toPosix(outRel);
@@ -120,7 +130,7 @@ export async function installSkills(base, db, ctx) {
     ok(`${skill} -> ${dstDir}${notes.length ? `（${notes.join('；')}）` : ''}`);
   }
   for (const [skill, prevSkill] of Object.entries(prev?.skills ?? {})) {
-    if (selected.includes(skill)) continue;
+    if (selected.has(skill)) continue;
     // 之前装过、这次没选中的 skill：原样保留（卸载请用 uninstall），清单记录沿用
     if (SKILLS.includes(skill)) manifest.skills[skill] = prevSkill;
     // 清单里有、本版本已不再提供的 skill：按同样规则清理
@@ -128,6 +138,11 @@ export async function installSkills(base, db, ctx) {
   }
   if (report.unlisted.length > unlistedBefore) report.unlistedDirs.push(toPosix(path.relative(ctx.root, base)));
   writeFile(path.join(base, MANIFEST), JSON.stringify(manifest, null, 2) + '\n');
+}
+
+export function visibilityChanged(manifest, visibility) {
+  return Object.entries(manifest?.skills ?? {}).some(([id, entry]) => visibility?.has(id) &&
+    (entry.standalone?.visibleToAgent ?? true) !== visibility.get(id));
 }
 
 
@@ -215,7 +230,14 @@ export function linkSkills(root, envName, rel, skills = SKILLS) {
     fs.symlinkSync(target, link, 'dir');
   }
   // 之前 --copy 装在这里的清单：skill 都已换成链接，清单由单一来源那份负责
-  if (skipped === 0) fs.rmSync(path.join(dir, MANIFEST), { force: true });
+  if (skipped === 0) {
+    const prior = readManifest(dir);
+    if (prior) {
+      const remaining = Object.entries(prior.skills).filter(([id]) => !lstat(path.join(dir, id))?.isSymbolicLink());
+      if (remaining.length) writeFile(path.join(dir, MANIFEST), JSON.stringify({ ...prior, skills: Object.fromEntries(remaining) }, null, 2) + '\n');
+      else fs.rmSync(path.join(dir, MANIFEST), { force: true });
+    }
+  }
   if (skipped === 0) ok(`${envName} -> ${toPosix(rel)}（软链接到 ${toPosix(CANON_DIR)}）`);
   else warn(`${envName} -> ${toPosix(rel)}：${skipped} 个 skill 未建链接（见上方提示），其余已软链接到 ${toPosix(CANON_DIR)}`);
   return true;
