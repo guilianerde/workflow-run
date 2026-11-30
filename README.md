@@ -1,10 +1,10 @@
 # workflow-run — 项目级 Agent Skills
 
-为 Codex、Claude Code、豆包办公、Qwen Code 和 WorkBuddy 安装 9 个项目级 skills，覆盖开发、代码审查、只读查询和文档交付。
+为 Codex、Claude Code、豆包办公、Qwen Code 和 WorkBuddy 安装 9 个项目级 skills，覆盖开发、代码审查、只读查询和文档交付。从 v1.0.0 起，新建的功能开发和缺陷修复任务由同一套可扩展的运行器推进。
 
 ## 安装
 
-需要 **Node.js >= 22.13** 与 npm，在业务项目根执行；Windows 使用管理员终端。
+需要 **Node.js >= 22.13** 与 npm。请在业务项目根目录执行安装命令，Windows 安装和升级使用管理员终端。
 
 ```bash
 # Codex：非交互安装，暂不配置数据库
@@ -14,7 +14,13 @@ npx @rowansenne/workflow-run@latest --envs codex --yes --skip-db
 npx @rowansenne/workflow-run@latest --with-codegraph
 ```
 
-完整工作流自动接入 DocNexus。Nacos、数据库和代码图谱可用 `--skills` 各自单装，独立入口和共享挂载分别配置。安装完整工作流后，重新打开代理会话，通过 `/workflow profile` 填写项目画像，使用 `/workflow status` 检查状态。[能力单元实施方案](docs/query-capability-unit-plan.md) · [节点挂载示例](examples/query-tools/assembly.mjs)
+完整工作流自动接入 DocNexus 并导入缺失的默认文档模板。安装后重新打开代理会话，通过 `/workflow profile` 填写项目画像，使用 `/workflow status` 检查状态。
+
+也可在 `--skills` 中按需选择 Nacos、数据库或代码图谱。仅安装查询工具时默认跳过 DocNexus，数据库连接可稍后配置。[查询工具安装与配置](docs/installation.md#单独安装查询能力和切换独立入口)
+
+```bash
+npx @rowansenne/workflow-run@latest --envs codex --skills "nacos-config,database-query,code-graph" --yes --skip-db
+```
 
 ## 在代理里使用
 
@@ -32,9 +38,30 @@ npx @rowansenne/workflow-run@latest --with-codegraph
 | create-release-md-doc | `/create-release-md-doc feature/order-export main` |
 | md-to-wiki | `/md-to-wiki "技术方案.md" 123456`（需配置 wiki 和已有目标页面） |
 
-完整 dev 流程：业务场景清单 → 技术澄清 → 方案 → 实现与验证（接口改动含 HTTP 测试）→ 审查 → 选择修复或交付。明确调用 dev 或要求完整开发流程后才启动，普通修改、测试和提交请求直接处理。
+- **功能开发（`/dev`，F1–F8）**：理解需求 → 核对业务场景 → 确认需求与方案 → 实现 → 验证 → 审查 → 选择修复或交付。
+- **缺陷修复（`/dev --bug`，B1–B5）**：复现故障并记录失败证据 → 定位根因和影响范围 → 修复 → 用原用例复验 → 审查并选择修复或交付。
+
+明确调用 `dev` 或要求使用完整开发流程时才启动运行。普通修改、测试和提交请求直接处理。会话中断后可用 `/workflow resume <运行ID>` 查看并处理保存的待办。
 
 更多示例：[流程、模板与审查](docs/workflows.md#代理命令示例) · [数据库、CodeGraph、Nacos 与 wiki](docs/integrations.md)。
+
+## 在终端运行流程
+
+在已安装完整工作流的项目根目录，将 `{"source":{"text":"订单导出支持按渠道筛选"}}` 保存为 `request.json`，然后执行以下命令。缺陷修复将 `--workflow feature` 改为 `--workflow bug`，并在 `source.text` 中填写故障现象。
+
+```bash
+npx @rowansenne/workflow-run@latest flow definitions
+npx @rowansenne/workflow-run@latest flow start --workflow feature --input request.json
+npx @rowansenne/workflow-run@latest flow show --id "<运行ID>"
+```
+
+用启动命令返回的 `id` 替换 `<运行ID>`。运行状态和待办保存在 `workflow-run/runs/<运行ID>/state.json`。按 `pending` 返回的要求准备 JSON 答复，用 `flow reply` 提交。状态为 `running` 时用 `flow continue`，阻塞原因解决后用 `flow retry`。[运行协议与完整命令](workflow/references/graph-runner.md)
+
+### 扩展流程和查询能力
+
+项目可在 `workflow-run/assembly.mjs` 中调整流程、节点和步骤，并将查询能力挂载到核心、流程或节点。查询步骤可以按输入条件执行，将结果作为当轮诊断或验收的依据。[Nacos 节点示例](examples/query-tools/assembly.mjs) · [数据库与代码图谱示例](examples/query-tools/investigation.mjs)
+
+在 `workflow-run/capabilities.json` 中将某个工具的 `standalone.visibleToAgent` 设为 `false`，安装或升级后即可隐藏独立入口，已声明的共享挂载仍可调用。默认安装路径下可用 `node .agents/skills/workflow/scripts/resolve.mjs tools` 查看当前公开的独立工具。[独立入口配置](docs/installation.md#单独安装查询能力和切换独立入口)
 
 ## 常用维护命令
 
@@ -57,6 +84,4 @@ npx @rowansenne/workflow-run@latest seed-templates --update # 补入模板并更
 
 [架构图解](docs/architecture.html) · [分步安装教程](docs/full-install.html)
 
-架构演进：[整体开发目标](docs/workflow-control-roadmap.md) · [第一阶段方案](docs/workflow-core-phase-one.md) · [第一阶段实施报告](docs/workflow-core-phase-one-report.md) · [流程、节点、执行步骤与共享能力架构设计](docs/workflow-node-plugin-architecture.md)
-
-使用 `workflow-run flow start --workflow feature --input request.json` 启动功能开发，缺陷修复使用 `--workflow bug`。运行器从代码挂载表执行步骤，保存待办，并按本轮结果选择出口。[启动、答复与项目装配](workflow/references/graph-runner.md)
+架构演进：[整体开发目标](docs/workflow-control-roadmap.md) · [第一阶段方案](docs/workflow-core-phase-one.md) · [第一阶段实施报告](docs/workflow-core-phase-one-report.md) · [流程、节点、执行步骤与共享能力架构设计](docs/workflow-node-plugin-architecture.md) · [能力单元实施方案](docs/query-capability-unit-plan.md)
