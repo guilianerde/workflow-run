@@ -20,7 +20,7 @@
 
 ### 修复
 
-- Wiki 发布记录直接从 Markdown 读取，本地产物索引不再保存或检查 Wiki 字段。首次发布和再次发布后，报告与视图会直接显示最新发布记录，无需手动刷新索引。[#10](https://github.com/guilianerde/skills-init/issues/10)
+- Wiki 发布记录直接从 Markdown 读取，本地产物索引不再保存或检查 Wiki 字段。首次发布和再次发布后，报告与视图会直接显示最新发布记录，无需手动刷新索引。[#10](https://github.com/guilianerde/workflow-run/issues/10)
 
 ## [0.37.0] - 2026-11-20
 
@@ -516,33 +516,33 @@
 - 安装器改为单一 Node 实现，`init-skills.sh` / `init-skills.ps1` 只是薄封装。
 - `code-review` 改名为 `project-review`，升级时自动清理旧名。
 
-[Unreleased]: https://github.com/guilianerde/skills-init/compare/v1.0.0...HEAD
-[1.0.0]: https://github.com/guilianerde/skills-init/compare/v0.37.1...v1.0.0
-[0.37.1]: https://github.com/guilianerde/skills-init/compare/v0.37.0...v0.37.1
-[0.37.0]: https://github.com/guilianerde/skills-init/compare/v0.36.1...v0.37.0
-[0.36.0]: https://github.com/guilianerde/skills-init/compare/v0.35.0...v0.36.0
-[0.26.0]: https://github.com/guilianerde/skills-init/compare/v0.25.0...v0.26.0
-[0.21.0]: https://github.com/guilianerde/skills-init/compare/v0.20.0...v0.21.0
-[0.20.0]: https://github.com/guilianerde/skills-init/compare/v0.19.0...v0.20.0
-[0.19.0]: https://github.com/guilianerde/skills-init/compare/v0.18.0...v0.19.0
-[0.18.0]: https://github.com/guilianerde/skills-init/compare/v0.17.0...v0.18.0
-[0.17.0]: https://github.com/guilianerde/skills-init/compare/v0.16.0...v0.17.0
-[0.16.0]: https://github.com/guilianerde/skills-init/compare/v0.15.0...v0.16.0
-[0.15.0]: https://github.com/guilianerde/skills-init/compare/v0.14.0...v0.15.0
-[0.14.0]: https://github.com/guilianerde/skills-init/compare/v0.13.0...v0.14.0
-[0.13.0]: https://github.com/guilianerde/skills-init/compare/v0.12.0...v0.13.0
-[0.12.0]: https://github.com/guilianerde/skills-init/compare/v0.11.0...v0.12.0
-[0.11.0]: https://github.com/guilianerde/skills-init/compare/v0.10.1...v0.11.0
-[0.10.1]: https://github.com/guilianerde/skills-init/compare/v0.10.0...v0.10.1
-[0.10.0]: https://github.com/guilianerde/skills-init/compare/v0.9.0...v0.10.0
-[0.9.0]: https://github.com/guilianerde/skills-init/compare/v0.8.1...v0.9.0
-[0.8.1]: https://github.com/guilianerde/skills-init/compare/v0.8.0...v0.8.1
-[0.8.0]: https://github.com/guilianerde/skills-init/compare/v0.7.0...v0.8.0
-[0.7.0]: https://github.com/guilianerde/skills-init/compare/v0.6.2...v0.7.0
-[0.6.2]: https://github.com/guilianerde/skills-init/compare/v0.6.1...v0.6.2
-[0.6.1]: https://github.com/guilianerde/skills-init/compare/v0.6.0...v0.6.1
-[0.6.0]: https://github.com/guilianerde/skills-init/compare/v0.5.0...v0.6.0
-[0.5.0]: https://github.com/guilianerde/skills-init/compare/v0.4.0...v0.5.0
-[0.4.0]: https://github.com/guilianerde/skills-init/compare/v0.3.0...v0.4.0
-[0.3.0]: https://github.com/guilianerde/skills-init/compare/v0.2.0...v0.3.0
-[0.2.0]: https://github.com/guilianerde/skills-init/releases/tag/v0.2.0
+[Unreleased]: https://github.com/guilianerde/workflow-run/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/guilianerde/workflow-run/compare/v0.37.1...v1.0.0
+[0.37.1]: https://github.com/guilianerde/workflow-run/compare/v0.37.0...v0.37.1
+[0.37.0]: https://github.com/guilianerde/workflow-run/compare/v0.36.1...v0.37.0
+[0.36.0]: https://github.com/guilianerde/workflow-run/compare/v0.35.0...v0.36.0
+[0.26.0]: https://github.com/guilianerde/workflow-run/compare/v0.25.0...v0.26.0
+[0.21.0]: https://github.com/guilianerde/workflow-run/compare/v0.20.0...v0.21.0
+[0.20.0]: https://github.com/guilianerde/workflow-run/compare/v0.19.0...v0.20.0
+[0.19.0]: https://github.com/guilianerde/workflow-run/compare/v0.18.0...v0.19.0
+[0.18.0]: https://github.com/guilianerde/workflow-run/compare/v0.17.0...v0.18.0
+[0.17.0]: https://github.com/guilianerde/workflow-run/compare/v0.16.0...v0.17.0
+[0.16.0]: https://github.com/guilianerde/workflow-run/compare/v0.15.0...v0.16.0
+[0.15.0]: https://github.com/guilianerde/workflow-run/compare/v0.14.0...v0.15.0
+[0.14.0]: https://github.com/guilianerde/workflow-run/compare/v0.13.0...v0.14.0
+[0.13.0]: https://github.com/guilianerde/workflow-run/compare/v0.12.0...v0.13.0
+[0.12.0]: https://github.com/guilianerde/workflow-run/compare/v0.11.0...v0.12.0
+[0.11.0]: https://github.com/guilianerde/workflow-run/compare/v0.10.1...v0.11.0
+[0.10.1]: https://github.com/guilianerde/workflow-run/compare/v0.10.0...v0.10.1
+[0.10.0]: https://github.com/guilianerde/workflow-run/compare/v0.9.0...v0.10.0
+[0.9.0]: https://github.com/guilianerde/workflow-run/compare/v0.8.1...v0.9.0
+[0.8.1]: https://github.com/guilianerde/workflow-run/compare/v0.8.0...v0.8.1
+[0.8.0]: https://github.com/guilianerde/workflow-run/compare/v0.7.0...v0.8.0
+[0.7.0]: https://github.com/guilianerde/workflow-run/compare/v0.6.2...v0.7.0
+[0.6.2]: https://github.com/guilianerde/workflow-run/compare/v0.6.1...v0.6.2
+[0.6.1]: https://github.com/guilianerde/workflow-run/compare/v0.6.0...v0.6.1
+[0.6.0]: https://github.com/guilianerde/workflow-run/compare/v0.5.0...v0.6.0
+[0.5.0]: https://github.com/guilianerde/workflow-run/compare/v0.4.0...v0.5.0
+[0.4.0]: https://github.com/guilianerde/workflow-run/compare/v0.3.0...v0.4.0
+[0.3.0]: https://github.com/guilianerde/workflow-run/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/guilianerde/workflow-run/releases/tag/v0.2.0

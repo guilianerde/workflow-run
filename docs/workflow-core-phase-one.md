@@ -1,10 +1,10 @@
 # 第一阶段：Skills 与内部程序入口共用核心
 
-状态：已实现。真实目标 Claude 模型的 trigger eval 已按 [Issue #8](https://github.com/guilianerde/skills-init/issues/8) 标记为 `deferred` 后续处理。日期：2026-11-16。实现结果见[第一阶段实施报告](workflow-core-phase-one-report.md)。
+状态：已实现。真实目标 Claude 模型的 trigger eval 已按 [Issue #8](https://github.com/guilianerde/workflow-run/issues/8) 标记为 `deferred` 后续处理。日期：2026-11-16。实现结果见[第一阶段实施报告](workflow-core-phase-one-report.md)。
 
 修订：2026-11-17，根据设计质检补齐项目配置隔离、pending 操作身份、finalize 成功重放和非 run 写操作契约；对应验收项已同步更新。
 
-同日决策：按 [Issue #3](https://github.com/guilianerde/skills-init/issues/3) 和用户确认，删除旧直写流程，不再将 nextPath / sync 作为兼容接口纳入核心。以下 4.5 节为最终决策。
+同日决策：按 [Issue #3](https://github.com/guilianerde/workflow-run/issues/3) 和用户确认，删除旧直写流程，不再将 nextPath / sync 作为兼容接口纳入核心。以下 4.5 节为最终决策。
 
 [整体目标方案](workflow-control-roadmap.md) · [当前架构](development.md) · [当前执行约定](../workflow/references/execution.md)
 

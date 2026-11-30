@@ -14,7 +14,7 @@
 
 旧流程已无用户，本次重构主动删除旧流程元素：废弃写入链、旧命令和导出、迁移与兼容分支，以及仅服务这些路径的说明和测试。不提供旧数据迁移、双写或兼容入口。Skills 保留为新核心的接入方式，新版本安装、调用和功能必须形成闭环；旧流程的实现细节不是验收要求。不自动删除业务工作区中的历史数据。
 
-按 [Issue #3](https://github.com/guilianerde/skills-init/issues/3)，阶段一明确删除 `path → 直接覆盖正式文件 → sync bump` 链路。受控的正式正文发布统一通过 artifacts.finalize，恢复 / 中止仅处理其事务。必要的派生索引维护单独收敛为 reindex，不改正文、版本、运行状态或证据；具体契约见第一阶段方案 4.5 节。
+按 [Issue #3](https://github.com/guilianerde/workflow-run/issues/3)，阶段一明确删除 `path → 直接覆盖正式文件 → sync bump` 链路。受控的正式正文发布统一通过 artifacts.finalize，恢复 / 中止仅处理其事务。必要的派生索引维护单独收敛为 reindex，不改正文、版本、运行状态或证据；具体契约见第一阶段方案 4.5 节。
 
 ## 2. 用户与价值
 
