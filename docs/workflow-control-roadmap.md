@@ -6,7 +6,7 @@
 
 ## 1. 已确定的方向
 
-以当前 `skills-init` 仓库为唯一主干，将已有 workflow-run 工作流内核整理为 Agent 无关的公共核心。先保留 Skills 能力，再逐步接入程序接口、CLI、MCP 和不同 Agent 的执行适配。
+以当前 `workflow-run` 仓库（原名 `skills-init`，包 `@rowansenne/workflow-run`）为唯一主干，将已有 workflow-run 工作流内核整理为 Agent 无关的公共核心。先保留 Skills 能力，再逐步接入程序接口、CLI、MCP 和不同 Agent 的执行适配。
 
 产品定位：**Agent 无关的研发流程协议与证据控制面。Agent 负责分析和实现，控制面负责运行状态、阶段门禁、决策关联和交付证据。**
 
