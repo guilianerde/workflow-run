@@ -147,19 +147,76 @@ export function staleChange(ctx, change, currentSnapshot, legacyDigest) {
     evidence: { result: 'stale', changeDigest: change.digest, currentDigest } };
 }
 
+const batchExtension = /^\.(?:cmd|bat)$/i;
+
+function findWindowsBatch(file, cwd) {
+  const extension = path.extname(file);
+  if (extension && !batchExtension.test(extension)) return;
+  const extensions = extension ? [''] : (process.env.PATHEXT || '.COM;.EXE;.BAT;.CMD').split(';').filter(ext => batchExtension.test(ext));
+  const dirs = path.basename(file) === file ? [cwd, ...(process.env.PATH ?? '').split(';').filter(Boolean)] : [cwd];
+  for (const dir of dirs) {
+    for (const ext of extensions) {
+      const candidate = path.resolve(cwd, dir.replace(/^"(.*)"$/, '$1'), file + ext);
+      if (fs.statSync(candidate, { throwIfNoEntry: false })?.isFile()) return candidate;
+    }
+  }
+}
+
+function quoteBatchArgument(arg) {
+  // Keep quote pairs balanced for cmd.exe and for launchers that forward %* to an executable.
+  if (/^[\w#$*+.\-/:?@\\]+$/.test(arg) && !arg.endsWith('\\')) return arg;
+  const quoted = arg.replace(/\\+|[%"]/g, (part, offset) => {
+    if (part === '"') return '""';
+    // %cd:~,% expands to an empty string, leaving the preceding % literal.
+    if (part === '%') return '%%cd:~,%';
+    const next = arg[offset + part.length];
+    return next === undefined || next === '"' ? part + part : part;
+  });
+  return `"${quoted}"`;
+}
+
+async function execCheck([file, ...args], options) {
+  let batch;
+  try {
+    try { return await exec(file, args, options); }
+    catch (error) {
+      if (process.platform !== 'win32' || !['ENOENT', 'EINVAL'].includes(error.code)) throw error;
+      batch = findWindowsBatch(file, options.cwd);
+      if (!batch) throw error;
+    }
+
+    if (/[\0\r\n"%^]/.test(batch) || args.some(arg => /[\0\r\n]/.test(arg))) {
+      throw Object.assign(new Error('批处理路径或参数含 cmd.exe 无法安全传递的字符'), { code: 'EINVAL' });
+    }
+    const commandLine = [`"${batch}"`, ...args.map(quoteBatchArgument)].join(' ');
+    return await exec(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/e:on', '/v:off', '/c', `"${commandLine}"`], {
+      ...options, windowsVerbatimArguments: true,
+    });
+  } catch (error) {
+    if (!['ENOENT', 'EINVAL', 'EACCES', 'EPERM'].includes(error.code)) throw error;
+    const hint = batch
+      ? `已解析到 ${JSON.stringify(batch)}，请检查批处理路径、参数和 cmd.exe。`
+      : '请检查命令、参数和 PATH，或提供可执行文件的完整路径。';
+    throw new Error(`无法启动检查命令 ${JSON.stringify(file)}（${error.code}）。${error.message}。${hint}`, { cause: error });
+  }
+}
+
 // 兼容 1.0 的 verification(id, target, reproduce)。
 export function verification(id, options, legacyReproduce = false) {
   const reproduce = options?.reproduce ?? legacyReproduce;
   function finish(evidence) {
     if (reproduce && evidence.result !== 'failed') return failed('复现检查通过，尚未观察到报告的失败');
-    if (!reproduce && evidence.result !== 'passed') return { status: 'rework', reason: '本轮验证失败', evidence };
+    if (!reproduce && evidence.result !== 'passed') {
+      const reason = evidence.method === 'command' ? `本轮验证失败（退出码 ${evidence.exitCode}）` : '本轮验证失败';
+      return { status: 'rework', reason, evidence };
+    }
     return ok({ verification: evidence });
   }
   async function run(ctx, inputs, command) {
     const before = snapshot(ctx);
     if (inputs.change && inputs.change.digest !== before.digest) return staleChange(ctx, inputs.change, before);
     let exitCode = 0, stdout = '', stderr = '';
-    try { ({ stdout, stderr } = await exec(command[0], command.slice(1), { cwd: ctx.root, signal: ctx.signal, maxBuffer: 8 * 1024 * 1024 })); }
+    try { ({ stdout, stderr } = await execCheck(command, { cwd: ctx.root, signal: ctx.signal, maxBuffer: 8 * 1024 * 1024 })); }
     catch (e) {
       if (!Number.isInteger(e.code)) throw e;
       exitCode = e.code; stdout = e.stdout ?? ''; stderr = e.stderr ?? '';

@@ -8,6 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createRunner, builtins, compileAssembly, contract } from '../workflow/core/index.mjs';
 import { selectTransition } from '../workflow/core/assembly.mjs';
+import { snapshot, verification } from '../workflow/flows/modules.mjs';
 import { quotaDecision } from '../scripts/codex-quota-retry.mjs';
 import { withLocalDocNexus } from './helpers/docnexus-pkg.mjs';
 
@@ -103,12 +104,18 @@ test('默认 feature 实际从 F1 到 F8，读取 Wiki、合并依赖、正常�
 
 test('默认 bug 的同一真实检查先失败，B4 带证据返工 B3，修复后再次验证再交付', async t => {
   const root = project(t), runner = createRunner({ root, core: builtins });
-  let s = await runner.start({ workflowId: 'bug', inputs: { source: { text: '检查失败' }, check: [process.execPath, 'check.cjs'] } });
+  let check = [process.execPath, 'check.cjs'];
+  if (process.platform === 'win32') {
+    fs.writeFileSync(path.join(root, 'regression.bat'), `@"${process.execPath}" check.cjs\r\n`);
+    check = ['regression'];
+  }
+  let s = await runner.start({ workflowId: 'bug', inputs: { source: { text: '检查失败' }, check } });
   s = await send(runner, s, { id: 'original', actual: 'broken', expected: 'fixed', steps: ['run check'] });
   assert.equal(s.pending.data.verification.exitCode, 1);
   s = await send(runner, s, { cause: '值不正确', evidence: 'value', scope: 'read' });
   s = await send(runner, s, '第一次尝试');
   assert.equal(current(s).key, 'B3');
+  assert.match(current(s).incoming.reason, /退出码 1/);
   assert.equal(current(s).incoming.evidence.reproductionId, 'original');
   assert.ok(s.visits.find(v => v.key === 'B3').supersededBy);
   fs.writeFileSync(path.join(root, 'value'), 'fixed');
@@ -119,6 +126,47 @@ test('默认 bug 的同一真实检查先失败，B4 带证据返工 B3，修复
   s = await send(runner, s, { choice: 'deliver' });
   assert.equal(s.status, 'completed', s.reason);
   assert.deepEqual(s.visits.map(v => v.key), ['B1','B2','B3','B4','B3','B4','B5']);
+});
+
+test('检查命令无法启动时在 B1 受阻，不生成复现证据', async t => {
+  const runner = createRunner({ root: project(t), core: builtins });
+  const check = ['workflow-run-missing-check-fixture'];
+  let s = await runner.start({ workflowId: 'bug', inputs: { source: { text: '检查命令不存在' }, check } });
+  s = await send(runner, s, { id: 'missing', expected: '可执行', actual: '无法启动', steps: ['执行检查'] });
+  assert.equal(s.status, 'blocked');
+  assert.equal(current(s).key, 'B1');
+  assert.match(s.reason, /无法启动检查命令 .*workflow-run-missing-check-fixture.*ENOENT.*PATH/);
+  assert.equal(current(s).steps.reproduce.outputs, undefined);
+  assert.deepEqual(s.transitions, []);
+});
+
+test('Windows 检查可直接使用 npm 和批处理入口，保留参数边界', { skip: process.platform !== 'win32' }, async t => {
+  const root = rootFor(t);
+  git(root, 'init', '-q', '-b', 'main');
+  git(root, '-c', 'user.name=Example', '-c', 'user.email=example@example.test', 'commit', '--allow-empty', '-qm', 'baseline');
+  const folder = '工具 & checks';
+  fs.mkdirSync(path.join(root, folder));
+  fs.writeFileSync(path.join(root, 'args.cjs'), 'console.log(JSON.stringify(process.argv.slice(2)));\n');
+  fs.writeFileSync(path.join(root, 'report-args.cmd'), `@"${process.execPath}" args.cjs %*\r\n`);
+  fs.writeFileSync(path.join(root, folder, 'report-args.bat'), `@"${process.execPath}" args.cjs %*\r\n`);
+
+  const verify = verification('test.check');
+  const change = snapshot({ root, runInputs: {} });
+  const args = ['two words', 'c&d', '"quoted"&keep', 'C:\\settings dir\\', '%PATH%', '!literal!^'];
+  for (const file of ['report-args', path.join(folder, 'report-args'), path.join(root, folder, 'report-args.bat')]) {
+    const check = [file, ...args];
+    const result = await verify.run({ root, runInputs: { check } }, { change });
+    assert.equal(result.status, 'ok', result.reason);
+    assert.deepEqual(result.outputs.verification.command, check);
+    assert.deepEqual(JSON.parse(result.outputs.verification.stdout), args);
+  }
+
+  const result = await verify.run({ root, runInputs: { check: ['npm', '--version'] } }, { change });
+  assert.equal(result.status, 'ok', result.reason);
+  assert.match(result.outputs.verification.stdout, /^\d+\.\d+\.\d+/);
+
+  await assert.rejects(verify.run({ root, runInputs: { check: ['report-args', 'first\nsecond'] } }, { change }),
+    /无法启动检查命令 .*EINVAL.*已解析到 .*report-args\.cmd/);
 });
 
 test('同一个内置审查节点在不同流程中按装配返回不同位置', async t => {
