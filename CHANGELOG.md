@@ -4,6 +4,16 @@
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-01
+
+### 新增
+
+- `/dev` 功能开发在 F4 确认实施方案后评估接口影响。F4A 可按用户选择为前端或其他系统生成联调方案，使用 DocNexus 中的团队模板，校验通过后进入 F5。纯内部改造、用户跳过或接口约定冲突返工各有对应出口。
+
+### 变更
+
+- 模板别名增加 `integration`，`/workflow template` 可维护 `dev/integration-plan-template.md`。升级时导入这份默认模板，已存在的知识库版本不受影响。
+
 ## [2.1.0] - 2026-12-01
 
 ### 新增
@@ -528,7 +538,8 @@
 - 安装器改为单一 Node 实现，`init-skills.sh` / `init-skills.ps1` 只是薄封装。
 - `code-review` 改名为 `project-review`，升级时自动清理旧名。
 
-[Unreleased]: https://github.com/guilianerde/workflow-run/compare/v2.1.0...HEAD
+[Unreleased]: https://github.com/guilianerde/workflow-run/compare/v2.2.0...HEAD
+[2.2.0]: https://github.com/guilianerde/workflow-run/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/guilianerde/workflow-run/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/guilianerde/workflow-run/compare/v1.0.0...v2.0.0
 [1.0.0]: https://github.com/guilianerde/workflow-run/compare/v0.37.1...v1.0.0

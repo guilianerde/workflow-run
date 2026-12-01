@@ -1,5 +1,6 @@
 import { projectPreflight } from './preflight.mjs';
 import { devQ } from './devq.mjs';
+import { integrationPlan } from './integration-plan.mjs';
 import { hash } from '../lib/code-snapshot.mjs';
 import {
   T, optional, ok, failed, wait, accept, hostTask, queryKnowledge, glossary, rulesService,
@@ -109,7 +110,10 @@ export const feature = {
       { draft: 'F1.draft', progress: 'F2.progress' }, { artifact: 'publish.artifact' }),
     position('F4', approvedDocument('plan', '制定并确认实施与验证方案', { requirement: T.artifact }),
       { requirement: 'F3.artifact' }, { artifact: 'publish.artifact' }),
-    position('F5', implement('feature-change', { plan: T.artifact }), { plan: 'F4.artifact' }, { change: 'snapshot.change' }),
+    position('F4A', integrationPlan, { plan: 'F4.artifact', requirement: 'F3.artifact' },
+      { impact: 'assessImpact.impact', outcome: 'savePlan.outcome', artifact: 'savePlan.artifact' }),
+    position('F5', implement('feature-change', { plan: T.artifact, integrationPlan: optional(T.artifact) }),
+      { plan: 'F4.artifact', integrationPlan: 'F4A.artifact' }, { change: 'snapshot.change' }),
     position('F6', verify('feature-verification', false), { change: 'F5.change' }, { verification: 'regression.verification' }),
     position('F7', auditNode, { change: 'F5.change', verification: 'F6.verification' }, { review: 'review.review' }),
     position('F8', delivery(false), { change: 'F5.change', verification: 'F6.verification', review: 'F7.review' }, { delivery: 'publish.artifact' }),
@@ -118,7 +122,9 @@ export const feature = {
     forward('F1', 'F2'),
     { id: 'more-scenarios', from: 'F2', to: 'F2', when: ({ outputs }) => outputs.progress.remaining > 0, bind: { progress: 'F2.progress' } },
     { id: 'scenarios-complete', from: 'F2', to: 'F3', when: ({ outputs }) => outputs.progress.remaining === 0 },
-    forward('F3', 'F4'), rework('F3', 'F2', draftChanged), forward('F4', 'F5'), rework('F4', 'F4', draftChanged),
+    forward('F3', 'F4'), rework('F3', 'F2', draftChanged), forward('F4', 'F4A'), rework('F4', 'F4', draftChanged),
+    forward('F4A', 'F5'), rework('F4A', 'F4', ({ evidence, inputs }) => evidence.kind === 'contract-conflict' &&
+      evidence.plan?.digest === inputs.plan.digest && T.text.validate(evidence.detail)),
     forward('F5', 'F6'), forward('F6', 'F7'), rework('F6', 'F5', ctx => verificationFailed(ctx) || changed(ctx)), forward('F7', 'F8'),
     rework('F7', 'F5', changed), forward('F8', '$end'), rework('F8', 'F5', ctx => repairChosen(ctx) || changed(ctx)),
   ],

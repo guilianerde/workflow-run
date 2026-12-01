@@ -81,6 +81,13 @@ test('默认 feature 实际从 F1 到 F8，读取 Wiki、合并依赖、正常�
     const file = s.visits.find(v => v.id === id).outputs.artifact.path;
     assert.match(fs.readFileSync(path.join(root, file), 'utf8'), /文档/);
   }
+  assert.equal(current(s).key, 'F4A');
+  s = await send(runner, s, { basis: '内部查询优化，调用约定相同', changes: [] });
+  const integration = s.visits.at(-2);
+  assert.equal(integration.outputs.outcome, 'not_applicable');
+  assert.equal(integration.steps.loadTemplate.status, 'skipped');
+  assert.equal(integration.steps.draftPlan.status, 'skipped');
+  assert.equal(s.pending.data.integrationPlan, undefined);
   fs.writeFileSync(path.join(root, 'value'), 'fixed');
   s = await send(runner, s, '实现查询');
   assert.equal(current(s).key, 'F7', s.reason);
@@ -89,7 +96,7 @@ test('默认 feature 实际从 F1 到 F8，读取 Wiki、合并依赖、正常�
   assert.equal(current(s).key, 'F8');
   s = await send(runner, s, { choice: 'deliver' });
   assert.equal(s.status, 'completed', s.reason);
-  assert.deepEqual(s.visits.map(v => v.key), ['F1','F2','F2','F3','F4','F5','F6','F7','F8']);
+  assert.deepEqual(s.visits.map(v => v.key), ['F1','F2','F2','F3','F4','F4A','F5','F6','F7','F8']);
   assert.equal(Object.keys(s.start.steps).length, 1);
   assert.match(fs.readFileSync(path.join(root, s.outputs.delivery.path), 'utf8'), /实现查询/);
 });

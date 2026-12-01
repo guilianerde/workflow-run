@@ -109,7 +109,7 @@
     .route { padding: 1.1rem 1.3rem; margin-block: .85rem; border: 1px solid var(--line); border-inline-start: .25rem solid var(--green); background: var(--white); border-radius: .4rem; container: route / inline-size; }
     .route h3 { font-size: 1.1rem; }
     .route h3 code { font-weight: 500; color: var(--green); padding-inline-start: .5rem; }
-    .track { --count: 8; display: grid; grid-template-columns: repeat(var(--count), minmax(0, 1fr)); gap: 1rem; list-style: none; padding: 0; margin-block: .9rem; }
+    .track { --count: 9; display: grid; grid-template-columns: repeat(var(--count), minmax(0, 1fr)); gap: 1rem; list-style: none; padding: 0; margin-block: .9rem; }
     .track.bug { --count: 5; }
     .track li { display: grid; align-content: center; text-align: center; position: relative; min-inline-size: 0; padding: .48rem .15rem; line-height: 1.45; border: 1px solid #c9ded0; border-radius: .25rem; background: var(--green-bg); }
     .track li + li::before { content: "→"; position: absolute; inline-size: 1rem; inset: 50% 100% auto auto; transform: translateY(-50%); color: var(--green); font: .9rem/1 var(--mono); }
@@ -303,6 +303,7 @@
         <ol class="track" aria-label="功能开发主线">
           <li><code>F1</code><span>理解需求</span></li><li><code>F2</code><span>核对场景</span></li>
           <li><code>F3</code><span>确认需求</span></li><li><code>F4</code><span>确认方案</span></li>
+          <li><code>F4A</code><span>按需生成联调方案</span></li>
           <li><code>F5</code><span>实现与快照</span></li><li><code>F6</code><span>验证变更</span></li>
           <li><code>F7</code><span>代码审查</span></li><li><code>F8</code><span>决定交付</span></li>
         </ol>
@@ -311,6 +312,7 @@
           <div><dt><code>F2 → F2</code></dt><dd>仍有场景时带入上轮进度，剩余数为零转入 F3。</dd></div>
           <div><dt><code>F3 → F2</code></dt><dd>用户要求修订本轮需求草案，回到场景核对。</dd></div>
           <div><dt><code>F4 → F4</code></dt><dd>用户要求修订当前方案，重新起草并确认。</dd></div>
+          <div><dt><code>F4A → F4</code></dt><dd>接口约定发生冲突时，携本版方案及冲突依据回到 F4。</dd></div>
           <div><dt><code>F6 → F5</code></dt><dd>本轮检查失败，或代码快照已经失效。</dd></div>
           <div><dt><code>F7 → F5</code></dt><dd>审查时发现当前代码与本轮快照不符。</dd></div>
           <div><dt><code>F8 → F5</code></dt><dd>用户选择修复，或交付时发现快照失效。</dd></div>
@@ -390,7 +392,7 @@
         <li><strong>确认并入库</strong><p>用户确认后，<code>save</code> 给出入库指引。代理按 DocNexus 的 capture 流程写入版本。</p></li>
         <li><strong>核对生效版本</strong><p>重新运行 <code>resolve.mjs template</code> 核对路径。独立文档 Skill 在生成时读取生效模板。</p></li>
       </ol>
-      <p class="caption">八个模板别名覆盖场景清单 <code>clarification</code>、需求 <code>requirement</code>、实施方案 <code>plan</code>、交付 <code>delivery</code>、技术方案 <code>tech</code>、上线方案 <code>release</code>、审查报告 <code>review</code> 和审查清单 <code>checklist</code>。</p>
+      <p class="caption">模板别名覆盖场景清单 <code>clarification</code>、需求 <code>requirement</code>、实施方案 <code>plan</code>、联调方案 <code>integration</code>、交付 <code>delivery</code>、技术方案 <code>tech</code>、上线方案 <code>release</code>、审查报告 <code>review</code> 和审查清单 <code>checklist</code>。</p>
       <p class="note"><strong>新 F4 的验收范围</strong>　图节点声明 <code>write → confirm → publish</code>，检查正文非空并确认本轮版本。模板维护和逐章校验均未挂成 F4 步骤，新版模板新增的必填章节不会自动拦住 F4 发布。历史运行的模板门禁及独立文档 Skill 的模板读取仍有各自的入口。</p>
       <p class="doclinks"><a href="../workflow/scripts/template.mjs">草稿、校验与保存指引</a><a href="../workflow/scripts/resolve.mjs">生效模板解析</a><a href="../workflow/references/templates.md">模板登记与使用规则</a><a href="../dev/SKILL.md.tpl">新运行和历史运行的入口</a></p>
     </section>

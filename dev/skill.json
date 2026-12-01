@@ -29,6 +29,13 @@
       "lint": { "requiredMeta": ["需求文档"] }
     },
     {
+      "id": "integration-plan-template.md",
+      "src": "references/integration-plan-template.md",
+      "title": "接口联调方案模板",
+      "summary": "功能开发 F4A 根据已确认的实施方案和所选对接方，编写接口变化、适配步骤和可执行的联调场景。",
+      "lint": {}
+    },
+    {
       "id": "delivery-template.md",
       "src": "references/delivery-template.md",
       "title": "开发交付模板",

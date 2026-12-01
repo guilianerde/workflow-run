@@ -33,6 +33,20 @@ workflow-run flow cancel --id <runId> --reason "用户取消"
 
 核对外部回执后，可通过 `reconcile` 仅对这一笔状态为 `uncertain` 的操作提交 `{"evidence":"实际回执引用","outputs":{...}}`。人工复现的缺陷在 B1 用例中声明 `method: "manual"`，B1 和 B4 均向用户收取当轮代码版本对应的观察及证据引用。
 
+## 功能开发 F4A 联调方案
+
+F4 确认并保存实施方案后进入 F4A。运行器按以下顺序处理，F5 从本轮 F4 取得实施方案，并在已生成联调方案时取得 `integrationPlan` 文件引用。
+
+| 步骤 | 输入与回执 |
+| --- | --- |
+| `assessImpact` | 根据已确认的 F4 正文、F3 需求及实际接口和调用方返回 `{basis,changes:[{interface,change,audiences}]}`。纯内部变更用空数组和判断依据。仍需用户澄清时返回 `{question}`，用户以字符串答复后在原轮次继续。 |
+| `askGeneration` | 有对接影响时向用户展示变化和对接方。用户选本次跳过时返回 `{"choice":"skip"}`。生成用 `{"choice":"generate","audiences":["前端"]}`，选全部时可省略 `audiences`。 |
+| `loadTemplate` | 确认生成后读取 DocNexus 中的 `dev/integration-plan-template.md`。缺失时保留用户选择，按提示补导入后在原运行执行 `retry`。 |
+| `draftPlan` | 根据模板要求区和内容区，为所选对接方编写 Markdown。以 `{text,scenarios:[{audience,action,expected}]}` 交回正文和各方在正文中的操作、预期原文。运行器按本次读取的模板校验，草稿有误会携具体问题留在本步补齐。 |
+| `savePlan` | 记录 `not_applicable`、`declined` 或 `generated`。生成时保存文件，登记 F4 方案、模板的路径与摘要，以及所选对接方。向用户展示 `artifact.path`。 |
+
+评估或起草时发现 F4 契约互相矛盾，可以返回 `{conflict,evidence}`，分别说明冲突和具体依据。功能开发流程按本轮 F4 版本返回 F4 修订，确认新版后重新评估。升级前启动的运行使用创建时的装配续跑。
+
 ## devQ 快速开发
 
 `/devQ <任务>` 和终端的 `workflow-run /devQ "<任务>"` 直接创建 `workflowId=devQ` 的运行。也可用 `flow start --workflow devQ --input request.json`。开工时记录分支、起始提交和已有改动。任务、验证记录和交付结果保存在该运行的 `state.json`。

@@ -19,6 +19,7 @@
 | 浏览需求产物 | `/workflow view` |
 | 修改业务场景清单模板 | `/workflow template clarification 增加场景优先级` |
 | 修改实现方案模板 | `/workflow template plan 补充 HTTP 接口验证场景` |
+| 修改接口联调方案模板 | `/workflow template integration 增加旧版调用方兼容策略` |
 | 功能开发 | `/dev 订单导出支持按渠道筛选` |
 | 缺陷修复 | `/dev --bug 导出订单时重复返回数据` |
 | 分支审查 | `用 project-review 审查当前分支相对 main 的改动` |
@@ -31,7 +32,9 @@
 | 调用入口分析 | `用 code-graph 查看 OrderService.exportOrders 从哪些接口或任务进入` |
 | Nacos 参数查询 | `用 nacos-config 读取测试环境 order-test.yaml 中的 order.timeout` |
 
-模板别名：`clarification`、`requirement`、`plan`、`delivery`、`review`、`checklist`、`tech`、`release`。技术 / 上线方案命令必须提供开发分支和基线分支；PRD 使用 pageId 或 URL，wiki 发布使用已有页面的 pageId 或含 pageId 的 URL。
+模板支持 `clarification`、`requirement`、`plan`、`integration`、`delivery`、`review`、`checklist`、`tech`、`release`。技术 / 上线方案命令需要开发分支和基线分支。PRD 使用 pageId 或 URL，Wiki 发布使用已有页面的 pageId 或含 pageId 的 URL。
+
+`/dev` 功能开发在 F4 确认实施方案后进入 F4A。接口、消息或回调影响前端或其他系统时，你可以选择全部对接方、指定对象或本次跳过。生成的联调方案按 DocNexus 团队模板校验，进入 F5 时可打开文件。纯内部改造直接推进。[F4A 的步骤与恢复](../workflow/references/graph-runner.md#功能开发-f4a-联调方案)
 
 ## workflow：入口与项目画像
 

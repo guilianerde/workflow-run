@@ -136,6 +136,7 @@ npx @rowansenne/workflow-run docs-repo <团队文档仓库地址> [--project <�
 | create-release-md-doc | `template.md` | 上线方案模板 | **不提供**，第一次用时按样例创建 |
 | dev | `clarification-template.md` | F2 业务场景待确认清单（技术澄清前，产品往返核对） | 有 |
 | dev | `plan-template.md` | 方案模板（开发 / 修复） | 有 |
+| dev | `integration-plan-template.md` | F4A 为所选对接方生成的联调方案 | 有 |
 | dev | `delivery-template.md` | 交付说明模板 | 有 |
 | project-review | `checklist.md` | 审查清单 | 有 |
 | project-review | `report.md` | 审查报告模板 | 有 |
@@ -148,7 +149,7 @@ npx @rowansenne/workflow-run docs-repo <团队文档仓库地址> [--project <�
 2. `template.mjs check` 校验格式（必填 ` *`、可选「（如有）」、占位符），列出新增 / 删除的章节、必填变化，并拿最近几份已生成的文档试跑，告诉你新模板下它们会多出哪些错误；
 3. 你确认后经你授权按 capture 流程写入 DocNexus 知识库，再确认生效；要撤销按 DocNexus 的 timeline 恢复旧版本。
 
-模板别名：`clarification`、`requirement`、`tech`、`release`、`plan`、`delivery`、`review`、`checklist`。改带默认版本的模板（澄清清单、需求文档、方案、交付说明、审查报告、审查清单）也走这条路，知识库里的版本取代默认版本，升级不会覆盖。未接入 DocNexus 时不能修改模板，agent 会提示你先接入。
+可选模板包括 `clarification`、`requirement`、`tech`、`release`、`plan`、`integration`、`delivery`、`review`、`checklist`。带默认版本的模板也通过这个入口修改，升级时保留知识库里的团队版本。首次使用前先接入 DocNexus。
 
 * `doctor` 和 `/workflow status` 会列出还没创建的模板，以及要先接入 DocNexus 才能创建的模板。
 

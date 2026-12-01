@@ -41,7 +41,7 @@ npx @rowansenne/workflow-run@latest --envs codex --skills "nacos-config,database
 | create-release-md-doc | `/create-release-md-doc feature/order-export main` |
 | md-to-wiki | `/md-to-wiki "技术方案.md" 123456`（需配置 wiki 和已有目标页面） |
 
-- **功能开发（`/dev`，F1–F8）**：理解需求 → 核对业务场景 → 确认需求与方案 → 实现 → 验证 → 审查 → 选择修复或交付。
+- **功能开发（`/dev`，F1–F8）**：理解需求 → 核对业务场景 → 确认需求与方案 → 按需生成联调方案 → 实现 → 验证 → 审查 → 选择修复或交付。
 - **缺陷修复（`/dev --bug`，B1–B5）**：复现故障并记录失败证据 → 定位根因和影响范围 → 修复 → 用原用例复验 → 审查并选择修复或交付。
 
 - **快速开发（`/devQ`，Q1–Q4）** 明确任务 → 实现改动 → 逐项验证 → 审查与交付。范围变化回 Q1，修复回 Q2，保存同一个运行 ID。
