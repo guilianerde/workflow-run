@@ -1,4 +1,6 @@
 [
+  {"query": "/devQ 修正订单列表的空状态文案，并验证空列表", "expect": ["devq"]},
+  {"query": "说明 README 中的 /devQ 示例是什么意思", "expect": ["none"]},
   {"query": "读取测试环境 Nacos 的 order-test.yaml，看看 order.timeout 和 feature.enabled 当前是什么值", "expect": ["nacos-config"]},
   {"query": "从 application.yml 找 Nacos 连接，查一下 common.yaml 里的业务配置，不要修改远程配置", "expect": ["nacos-config"]},
   {"query": "订单列表接口 /order/list 要加一个按创建时间区间筛选的参数，在 OrderController 里，帮我实现一下，记得补单测", "expect": ["none"]},

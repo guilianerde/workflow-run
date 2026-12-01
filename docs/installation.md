@@ -54,6 +54,12 @@ npx @rowansenne/workflow-run --envs codex --skills nacos-config,database-query,c
 
 执行 `workflow-run upgrade` 或重新安装后生效。设置为 `true` 或移除该覆盖，再执行升级即可恢复入口。连接配置、查询模块和共享挂载可继续使用。已安装 workflow 时，运行 `node <skills>/workflow/scripts/resolve.mjs tools` 查看公开的工具。Agent 刷新发现列表的时机由宿主决定。节点级挂载及输入见[运行协议](../workflow/references/graph-runner.md)。
 
+### 单独安装 devQ
+
+在业务 Git 项目根运行 `workflow-run --envs codex --skills devQ --yes`，将环境替换为需要的宿主。安装器会安装小写目录 `devq` 与 `workflow` 运行器。此选装方式可离线完成，升级时沿用所选组件。显式选择完整的 `workflow` 或 `--with-docnexus` 可接入 DocNexus。
+
+用户入口为 `/devQ <任务>`，流程标识为 `devQ`。Claude Code、Qwen Code 和 WorkBuddy 安装独立的项目命令文件。Codex 桌面和豆包使用项目技能与项目指令。在使用技能选择器的宿主中可点选 `devQ`。终端或包脚本可使用 `workflow-run /devQ "修正空状态文案"`，多行任务可以从 `workflow-run /devQ -` 的标准输入传入。[快速开发的运行约定](../workflow/references/graph-runner.md#devq-快速开发)
+
 ### 子命令
 
 以下命令在业务项目根的终端执行。示例使用 `@latest`，确保获取最新发布包；路径、日期、仓库地址与项目名按实际情况替换。

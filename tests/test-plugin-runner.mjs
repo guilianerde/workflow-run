@@ -419,7 +419,7 @@ test('人工复现的 B4 使用同一用例新轮次的观察，审查期间改�
   assert.notEqual(current(s).incoming.evidence.currentDigest,current(s).incoming.evidence.changeDigest);
 });
 
-test('同一查询模块可作步骤和共享能力，新挂第三条路线只修改装配',async t=>{
+test('同一查询模块可作步骤和共享能力，新增路线只修改装配',async t=>{
   const calls=[];
   const query={id:'lookup',inputs:{},outputs:{value:text},run(ctx){calls.push(ctx.operationId);return ok({value:'item'});}};
   const consumer={...unit('consume'),inputs:{first:text},outputs:{value:text},async run(ctx,args){
@@ -430,7 +430,7 @@ test('同一查询模块可作步骤和共享能力，新挂第三条路线只�
   extra.nodes[0].use.outputs={value:text};extra.nodes[0].expose={value:'consume.value'};
   const core={...builtins,workflows:[...builtins.workflows,extra],shared:[...builtins.shared,{id:'lookup',use:query}]};
   const runner=createRunner({root:rootFor(t),core});
-  assert.deepEqual(runner.definitions().map(f=>f.id),['feature','bug','custom']);
+  assert.deepEqual(runner.definitions().map(f=>f.id),['feature','bug','devQ','custom']);
   query.run=()=>{throw new Error('已经编译的运行不能被外部声明对象更改');};
   const s=await runner.start({workflowId:'custom'});
   assert.equal(s.outputs.value,'item+item+item');

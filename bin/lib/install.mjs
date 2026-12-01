@@ -61,12 +61,14 @@ export function pruneSkill(base, skill, prevSkill, entry, root) {
 // ctx: { root, yes, envs, mode, skills }；skills 为本次要装的 skill（--skills 子集加依赖，缺省为全部）
 export async function installSkills(base, db, ctx) {
   const prev = readManifest(base);
-  const selected = new Set(ctx.skills ?? SKILLS);
+  const requested = ctx.skills ?? SKILLS;
+  const selected = new Set(requested);
   if (visibilityChanged(prev, ctx.visibility)) {
     for (const id of Object.keys(prev.skills)) if (SKILLS.includes(id)) selected.add(id);
   }
   const unlistedBefore = report.unlisted.length;
   const manifest = { installer: PKG.name, version: PKG.version, installedAt: new Date().toISOString(), envs: ctx.envs, mode: ctx.mode, skills: {}, templates: prev?.templates ?? {} };
+  if (prev?.projectCommands) manifest.projectCommands = prev.projectCommands;
   for (const skill of selected) {
     const srcDir = path.join(TPL_DIR, skill);
     const dstDir = path.join(base, skill);
@@ -126,6 +128,11 @@ export async function installSkills(base, db, ctx) {
       if (key.startsWith(`${skill}/`)) entry.userFiles[key.slice(skill.length + 1)] = fs.existsSync(path.join(base, key));
     }
     pruneSkill(base, skill, prevSkill, entry, ctx.root);
+    if (skill === 'workflow') {
+      const previous = prev?.skills.workflow;
+      const runtimeOnly = requested.includes(skill) ? ctx.runtimeOnly : previous?.runtimeOnly;
+      if (runtimeOnly && (!previous || previous.runtimeOnly)) entry.runtimeOnly = true;
+    }
     manifest.skills[skill] = entry;
     ok(`${skill} -> ${dstDir}${notes.length ? `（${notes.join('；')}）` : ''}`);
   }

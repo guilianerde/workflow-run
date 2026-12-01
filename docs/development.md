@@ -219,7 +219,7 @@ CI 使用 `npm ci --ignore-scripts` 按仓库锁文件安装依赖。CI（`.gith
 
 ## 触发准确度评估
 
-当前 9 个 skills 的分流用例保存在 `evals/trigger-cases.json`，包含显式 `/dev` / `$dev` / 指定开发工作流的正例，以及普通分析、实现、修复、测试、提交和推送不进入 dev 的反例。评估方法：在临时项目里装好全部 skill，用 `claude -p` 逐条发送，取第一个被调用的工具判断分流结果：
+各 skill 的分流用例保存在 `evals/trigger-cases.json`，包含显式选择 `/dev`、`/devQ` 和普通开发请求的对照用例。在临时项目里装好全部 skill 后，用 `claude -p` 逐条发送，取第一个被调用的工具判断分流结果。
 
 ```
 npm run eval:triggers                       # 全量，每条 1 次

@@ -28,7 +28,8 @@ export function classifyTriggerTool(toolName, input, skills) {
   if (toolName === 'Skill') {
     const match = input.match(/"(?:skill|command|name)"\s*:\s*"([^"]+)"/);
     const selected = match ? match[1].replace(/^\//, '').split(/\s/)[0] : '';
-    return skills.includes(selected) ? selected : `other:${selected}`;
+    const name = selected === 'devQ' ? 'devq' : selected;
+    return skills.includes(name) ? name : `other:${selected}`;
   }
   if (toolName === 'Read') {
     const match = input.match(/skills[\\/]+([^\\/"]+)[\\/]+SKILL\.md/);

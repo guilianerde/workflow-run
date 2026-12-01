@@ -1,4 +1,5 @@
 import { projectPreflight } from './preflight.mjs';
+import { devQ } from './devq.mjs';
 import { hash } from '../lib/code-snapshot.mjs';
 import {
   T, optional, ok, failed, wait, accept, hostTask, queryKnowledge, glossary, rulesService,
@@ -151,7 +152,7 @@ export const bug = {
 };
 const hook = id => ({ id, inputs: {}, outputs: {}, idempotent: true, run: () => ok({}) });
 export const builtins = {
-  version: 1, workflows: [feature, bug], shared: [{ id: 'knowledge', use: queryKnowledge }],
+  version: 1, workflows: [feature, bug, devQ], shared: [{ id: 'knowledge', use: queryKnowledge }],
   hooks: [
     { id: 'entryLog', on: 'node.enter', order: 0, use: hook('node.log-entry') },
   ],

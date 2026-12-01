@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-01
+
+### 新增
+
+- 独立快速开发命令 `/devQ`，支持单独选装。在 Q1–Q4 中完成范围澄清、改动快照、逐项验收、审查与用户交付决定，返工及恢复使用同一运行 ID。
+
 ## [2.0.0] - 2026-11-30
 
 ### 变更
@@ -522,7 +528,8 @@
 - 安装器改为单一 Node 实现，`init-skills.sh` / `init-skills.ps1` 只是薄封装。
 - `code-review` 改名为 `project-review`，升级时自动清理旧名。
 
-[Unreleased]: https://github.com/guilianerde/workflow-run/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/guilianerde/workflow-run/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/guilianerde/workflow-run/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/guilianerde/workflow-run/compare/v1.0.0...v2.0.0
 [1.0.0]: https://github.com/guilianerde/workflow-run/compare/v0.37.1...v1.0.0
 [0.37.1]: https://github.com/guilianerde/workflow-run/compare/v0.37.0...v0.37.1

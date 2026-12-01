@@ -34,6 +34,17 @@ test('npm 发布包：安装 CLI、全部 skills、执行已安装脚本、卸�
   assert.equal(npm(['exec', '--offline', '--', 'workflow-run', '--version']).trim(), pkg.version);
 
   const installed = path.join(root, 'node_modules', ...pkg.name.split('/'));
+  const quickRoot = path.join(tmp, 'quick-project');
+  fs.mkdirSync(quickRoot);
+  run('git', ['init', '-q', '-b', 'main'], quickRoot);
+  run('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '--allow-empty', '-qm', 'baseline'], quickRoot);
+  const cli = path.join(installed, 'bin/workflow-run.mjs');
+  run(process.execPath, [cli, '--envs', 'claude', '--skills', 'devQ', '--copy', '--yes'], quickRoot);
+  const quick = JSON.parse(run(process.execPath, [cli, '/devQ', '核对包内入口'], quickRoot));
+  assert.deepEqual([quick.workflowId, quick.visits[0].key, quick.status], ['devQ', 'Q1', 'waiting_host']);
+  assert.ok(fs.existsSync(path.join(quickRoot, '.claude/commands/devQ.md')));
+  assert.equal(fs.existsSync(path.join(quickRoot, '.claude/skills/dev')), false);
+  assert.equal(fs.existsSync(path.join(quickRoot, '.docnexus')), false);
   // 首页和专题文档随包分发，包内相对链接也必须存在。
   const docs = ['README.md', ...fs.readdirSync(path.join(installed, 'docs')).filter((f) => f.endsWith('.md')).map((f) => `docs/${f}`)];
   for (const doc of docs) {

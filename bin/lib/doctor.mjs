@@ -19,7 +19,8 @@ export function upgradeOptions(o) {
   const envs = Array.isArray(m.envs) && m.envs.length ? m.envs.join(',') : '';
   if (!envs) fail('安装清单里没有记录环境，请用 init --envs <列表> 重装。');
   // 只升级装过的 skill（--skills 子集安装时清单里只有这些）
-  const skills = Object.keys(m.skills ?? {}).filter((s) => SKILLS.includes(s)).join(',');
+  const skills = Object.keys(m.skills ?? {}).filter(s => SKILLS.includes(s) &&
+    !(s === 'workflow' && m.skills.workflow.runtimeOnly && m.skills.devq)).join(',');
   return { ...o, cmd: 'init', upgrading: true, envs, copy: m.mode === 'copy', yes: true, skipDb: true, skills: o.skills || skills };
 }
 
@@ -37,7 +38,8 @@ export function doctor(root, offline) {
   if (!found.length) { bad('未找到安装清单：本项目还没用 workflow-run 安装过'); return 1; }
   const baseFor = skill => found.find(entry => Object.hasOwn(entry.m.skills, skill))?.base;
   const workflowBase = baseFor('workflow');
-  if (workflowBase) {
+  const fullWorkflow = found.some(({ m }) => m.skills.workflow && !m.skills.workflow.runtimeOnly);
+  if (fullWorkflow) {
     for (const dir of legacyDocNexusPaths(root)) bad(`发现旧版 DocNexus：${toPosix(path.relative(root, dir))}/；运行 npx @rowansenne/workflow-run upgrade --with-docnexus 强制清理并重新接入`);
   }
   const m = found[0].m;
@@ -86,10 +88,11 @@ export function doctor(root, offline) {
   const resolveJs = workflowBase && path.join(workflowBase, 'workflow', 'scripts', 'resolve.mjs');
   step('项目画像与增强能力');
   let st = null;
-  if (resolveJs && fs.existsSync(resolveJs)) {
+  if (fullWorkflow && resolveJs && fs.existsSync(resolveJs)) {
     const r = spawnSync(process.execPath, [resolveJs, '--root', root, 'status'], { encoding: 'utf8' });
     try { st = JSON.parse(r.stdout); } catch { bad(`resolve.mjs status 执行失败：${(r.stderr || '').trim().split('\n')[0]}`); }
-  } else if (workflowBase) bad('缺少 workflow/scripts/resolve.mjs：运行 npx @rowansenne/workflow-run upgrade');
+  } else if (fullWorkflow) bad('缺少 workflow/scripts/resolve.mjs：运行 npx @rowansenne/workflow-run upgrade');
+  else if (workflowBase) ok('devQ 使用公共运行器，DocNexus 按需接入');
   if (st) {
     if (st.profile.ok) ok('项目画像已填写'); else meh(`项目画像未完成（空字段：${st.profile.empty.join('、')}）：运行 /workflow profile`);
     // 开发环境配置：配过才查，逐个字段核对路径在本机是否存在（画像可能抄的是别人的机器）

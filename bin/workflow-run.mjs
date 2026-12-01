@@ -25,17 +25,18 @@ import { report, installSkills, linkSkills, updateGitignore, setupHome, recordEn
 import { setupCodeGraph } from './lib/codegraph.mjs';
 import { uninstall } from './lib/uninstall.mjs';
 import { writeArtifactContext } from './lib/artifact-context.mjs';
-import { installWorkBuddyDevCommand } from './lib/workbuddy.mjs';
+import { commandRecords, installProjectCommands } from './lib/project-commands.mjs';
 import { checkNodeForDocNexus, setupDocNexus, refreshDocNexusLinks, cleanupLegacyDocNexus, templateRecords, saveTemplateRecords, reportTemplateStatus, installedSkills, docnexusConnected, printTemplateDiffs } from './lib/docnexus.mjs';
 import { upgradeOptions, doctor } from './lib/doctor.mjs';
 import { docsRepo } from './lib/docsrepo.mjs';
 import { findLegacy, legacyMessage } from './lib/legacy.mjs';
 
 // ---------------------------------------------------------------- 参数
-const COMMANDS = ['init', 'upgrade', 'doctor', 'uninstall', 'seed-templates', 'report', 'feedback', 'view', 'docs-repo', 'flow'];
+const COMMANDS = ['init', 'upgrade', 'doctor', 'uninstall', 'seed-templates', 'report', 'feedback', 'view', 'docs-repo', 'flow', '/devQ'];
 const HELP = `用法: workflow-run [命令] [选项]
 
 命令：
+  /devQ <任务>         从 Q1 启动快速开发流程，使用 - 从标准输入读任务原文
   flow <动作>          运行代码装配的流程。flow --help 查看启动、答复与恢复命令
   init（默认）         安装或重装 skills
   upgrade              按安装清单里的环境与模式非交互升级到当前版本（保留数据库配置等用户配置；skills 文件一律更新为新版，手改过的先备份到 workflow-run/tmp/upgrade-backup/）；
@@ -108,7 +109,7 @@ function parseArgs(argv) {
       case '-h': case '--help': console.log(HELP); process.exit(0); break;
       default:
         if (!cmdGiven && COMMANDS.includes(a)) {
-          if (a === 'flow') return { ...o, cmd: a, flowArgs: argv.slice(i + 1) };
+          if (a === 'flow' || a === '/devQ') return { ...o, cmd: a, flowArgs: argv.slice(i + 1) };
           o.cmd = a; cmdGiven = true; break;
         }
         if (o.cmd === 'docs-repo' && !o.url && !a.startsWith('-')) { o.url = a; break; }
@@ -145,6 +146,10 @@ async function resolveEnvs(o) {
 // ================================================================= main
 async function main() {
   let o = parseArgs(process.argv.slice(2));
+  if (o.cmd === '/devQ') {
+    const { main: quick } = await import('../devq/scripts/start.mjs');
+    return quick(o.root, o.flowArgs);
+  }
   if (o.cmd === 'flow') {
     const { main: flow } = await import('../workflow/scripts/flow.mjs');
     return flow(['--root', o.root, ...o.flowArgs]);
@@ -204,10 +209,14 @@ async function main() {
   const sel = await resolveEnvs(o);
   step(`目标环境：${sel.join(' ')}`);
   let skills;
-  try { skills = o.skills ? resolveSkillSelection(o.skills.split(/[,，\s]+/).filter(Boolean)) : SKILLS; } catch (e) { fail(e.message); }
+  const requested = o.skills ? o.skills.split(/[,，\s]+/).filter(Boolean).map(id => id === 'devQ' ? 'devq' : id) : SKILLS;
+  try { skills = resolveSkillSelection(requested); } catch (e) { fail(e.message); }
   if (o.skills) step(`安装的 skill：${skills.join(' ')}（含 requires 依赖）`);
   const workflowSelected = skills.includes('workflow');
-  const needsDocNexus = workflowSelected || o.withDocNexus;
+  const previousCommands = commandRecords(findManifests(o.root).map(({ m }) => m));
+  const runtimeOnly = skills.includes('devq') && !o.withDocNexus &&
+    !resolveSkillSelection(requested.filter(id => id !== 'devq')).includes('workflow');
+  const needsDocNexus = (workflowSelected && !runtimeOnly) || o.withDocNexus;
   if (needsDocNexus) {
     step('检查 DocNexus 的依赖');
     checkNodeForDocNexus();
@@ -236,7 +245,7 @@ async function main() {
     for (const [env, dir] of Object.entries(LINK_ENVS)) if (sel.includes(env)) links.push([env, dir]);
   }
 
-  const ctx = { root: o.root, yes: o.yes, envs: sel, mode: o.copy ? 'copy' : 'symlink', skills, visibility };
+  const ctx = { root: o.root, yes: o.yes, envs: sel, mode: o.copy ? 'copy' : 'symlink', skills, visibility, runtimeOnly };
   for (const [name, dir] of targets) {
     const abs = path.resolve(o.root, dir);
     step(`安装到 ${name}  ->  ${abs}`);
@@ -252,11 +261,11 @@ async function main() {
   closePrompt(); // 模板冲突时可能还要询问，装完再关
 
   updateGitignore(o.root, o.withCodeGraph);
-  if (workflowSelected) {
+  if (workflowSelected && !runtimeOnly) {
     setupHome(o.root);
     recordEnv(o.root);
-    writeArtifactContext(o.root, sel);
   }
+  if (workflowSelected) writeArtifactContext(o.root, sel);
   if (needsDocNexus) {
     if (o.withDocNexus || !docnexusConnected(o.root)) {
       if (setupDocNexus(o.root, sel) !== 'ok') fail('必装组件 DocNexus 接入失败，安装未完成。修复上方错误后重新运行安装命令。');
@@ -270,7 +279,7 @@ async function main() {
   }
   const codegraph = o.withCodeGraph ? setupCodeGraph(o.root, visibility.get('code-graph') === false ? [] : sel) : 'skipped';
 
-  if (sel.includes('workbuddy') && skills.includes('dev')) installWorkBuddyDevCommand(o.root);
+  installProjectCommands(o.root, sel, skills, previousCommands);
 
   step('安装完成，启用方式');
   console.log('  codex     : 重启 codex 后自动发现项目级 skills（.agents/skills）；也可 /use project-review 手动加载');
@@ -296,7 +305,8 @@ async function main() {
   if (report.unlisted.length) {
     ok(`${report.unlistedDirs.join('、')} 里没有安装清单，${report.unlisted.length} 个和新版不同的文件已备份到 ${report.backupDir}/ 后覆盖（无从判断是否手改过）`);
   }
-  if (workflowSelected) console.log('先运行 /workflow profile 填写项目画像；说明见 workflow-run README。');
+  if (workflowSelected && !runtimeOnly) console.log('先运行 /workflow profile 填写项目画像；说明见 workflow-run README。');
+  if (skills.includes('devq')) ok('快速开发入口：/devQ <任务>。终端可用 workflow-run /devQ <任务>。');
   return codegraph === 'failed' ? 1 : 0;
 }
 

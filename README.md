@@ -1,6 +1,6 @@
 # workflow-run — 项目级 Agent Skills
 
-为 Codex、Claude Code、豆包办公、Qwen Code 和 WorkBuddy 安装 9 个项目级 skills，覆盖开发、代码审查、只读查询和文档交付。从 v1.0.0 起，新建的功能开发和缺陷修复任务由同一套可扩展的运行器推进。
+为 Codex、Claude Code、豆包办公、Qwen Code 和 WorkBuddy 安装项目级 skills，覆盖开发、代码审查、只读查询和文档交付。功能开发、缺陷修复和快速开发各有独立流程定义，共用代码运行器。
 
 ## 安装
 
@@ -16,6 +16,8 @@ npx @rowansenne/workflow-run@latest --with-codegraph
 
 完整工作流自动接入 DocNexus 并导入缺失的默认文档模板。安装后重新打开代理会话，通过 `/workflow profile` 填写项目画像，使用 `/workflow status` 检查状态。
 
+快速开发可单独选装 `--skills devQ`，只带上 `devq` 技能和公共运行器。在有初始提交的 Git 项目里输入 `/devQ 修正订单列表的空状态文案` 即可开始。[独立安装与入口](docs/installation.md#单独安装-devq)
+
 也可在 `--skills` 中按需选择 Nacos、数据库或代码图谱。仅安装查询工具时默认跳过 DocNexus，数据库连接可稍后配置。[查询工具安装与配置](docs/installation.md#单独安装查询能力和切换独立入口)
 
 ```bash
@@ -30,6 +32,7 @@ npx @rowansenne/workflow-run@latest --envs codex --skills "nacos-config,database
 | --- | --- |
 | workflow | `/workflow resume` 继续流程；`/workflow view` 查看需求文档 |
 | dev | `/dev 订单导出支持按渠道筛选`；`/dev --bug 导出订单时重复返回数据` |
+| devq | `/devQ 修正订单列表的空状态文案，并验证空列表` |
 | project-review | `用 project-review 审查当前分支相对 main 的改动` |
 | code-graph | `用 code-graph 查看 OrderService.exportOrders 的调用入口` |
 | database-query | `用 database-query 查询 test 连接：SELECT id, status FROM orders LIMIT 10` |
@@ -41,7 +44,9 @@ npx @rowansenne/workflow-run@latest --envs codex --skills "nacos-config,database
 - **功能开发（`/dev`，F1–F8）**：理解需求 → 核对业务场景 → 确认需求与方案 → 实现 → 验证 → 审查 → 选择修复或交付。
 - **缺陷修复（`/dev --bug`，B1–B5）**：复现故障并记录失败证据 → 定位根因和影响范围 → 修复 → 用原用例复验 → 审查并选择修复或交付。
 
-明确调用 `dev` 或要求使用完整开发流程时才启动运行。普通修改、测试和提交请求直接处理。会话中断后可用 `/workflow resume <运行ID>` 查看并处理保存的待办。
+- **快速开发（`/devQ`，Q1–Q4）** 明确任务 → 实现改动 → 逐项验证 → 审查与交付。范围变化回 Q1，修复回 Q2，保存同一个运行 ID。
+
+用户显式选择要启动的流程。普通修改、测试和提交请求直接处理。会话中断后可用 `/workflow resume <运行ID>` 查看并处理保存的待办。
 
 更多示例：[流程、模板与审查](docs/workflows.md#代理命令示例) · [数据库、CodeGraph、Nacos 与 wiki](docs/integrations.md)。
 

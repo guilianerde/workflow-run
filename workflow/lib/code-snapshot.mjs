@@ -26,6 +26,27 @@ export function assertWorkingBranch(root, run) {
   return branch;
 }
 
+function fileEntry(root, file) {
+  const abs = path.join(root, file);
+  let stat;
+  try { stat = fs.lstatSync(abs); } catch (e) { if (e.code === 'ENOENT') return [file, 'deleted']; throw e; }
+  if (stat.isSymbolicLink()) return [file, 'symlink', fs.readlinkSync(abs)];
+  if (stat.isDirectory()) {
+    if (git(abs, ['status', '--porcelain', '--untracked-files=all']).trim()) throw new Error(`子模块／嵌套仓库有未提交内容，先处理后生成快照：${file}`);
+    return [file, 'submodule', git(abs, ['rev-parse', 'HEAD']).trim()];
+  }
+  return [file, stat.mode & 0o111 ? 'executable' : 'file', hash(fs.readFileSync(abs))];
+}
+
+// 只保存与指定提交有差异的路径及其内容指纹，用于区分开工前已有改动和本次改动。
+export function changedFileVersions(root, revision) {
+  const names = new Set([
+    ...git(root, ['diff', '--no-renames', '--name-only', '-z', revision, '--']).split('\0'),
+    ...git(root, ['ls-files', '--others', '--exclude-standard', '-z']).split('\0'),
+  ].filter(file => file && !INTERNAL.some(glob => matchGlob(file, glob))));
+  return Object.fromEntries([...names].sort().map(file => [file, hash(JSON.stringify(fileEntry(root, file)))]));
+}
+
 export function codeSnapshot(root, run) {
   const branch = assertWorkingBranch(root, run);
   const head = git(root, ['rev-parse', 'HEAD']).trim();
@@ -37,18 +58,7 @@ export function codeSnapshot(root, run) {
     ...git(root, ['ls-files', '--cached', '--others', '--exclude-standard', '-z']).split('\0'),
     ...git(root, ['ls-tree', '-r', '--name-only', '-z', mergeBase]).split('\0'),
   ].filter((p) => p && !exclude.some((g) => matchGlob(p, g))));
-  const entries = [...names].sort().map((file) => {
-    const abs = path.join(root, file);
-    let stat;
-    try { stat = fs.lstatSync(abs); } catch (e) { if (e.code === 'ENOENT') return [file, 'deleted']; throw e; }
-    if (stat.isSymbolicLink()) return [file, 'symlink', fs.readlinkSync(abs)];
-    // dirty 标记不能代表具体内容；脏子模块须先处理，不能复用含糊的证据。
-    if (stat.isDirectory()) {
-      if (git(abs, ['status', '--porcelain', '--untracked-files=all']).trim()) throw new Error(`子模块／嵌套仓库有未提交内容，先处理后生成快照：${file}`);
-      return [file, 'submodule', git(abs, ['rev-parse', 'HEAD']).trim()];
-    }
-    return [file, stat.mode & 0o111 ? 'executable' : 'file', hash(fs.readFileSync(abs))];
-  });
+  const entries = [...names].sort().map(file => fileEntry(root, file));
   const snapshot = { branch, base, base_commit: baseCommit, merge_base: mergeBase, head, scope: run.scope, files: entries.length };
   return { ...snapshot, digest: hash(JSON.stringify({ ...snapshot, entries })) };
 }

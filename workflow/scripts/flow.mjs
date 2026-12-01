@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { createWorkflow, loadRunner } from '../core/index.mjs';
 
 const help = `workflow-run flow <definitions|start|list|show|continue|reply|retry|reconcile|link|cancel>
-  start --workflow feature|bug --input <json-file|->
+  start --workflow <id> --input <json-file|->  (feature, bug, devQ 或项目流程)
   show|continue --id <runId>
   reply --id <runId> --request <requestId> --input <json-file|->
   retry --id <runId> [--step <step>] [--input <node-inputs.json>]

@@ -1,6 +1,6 @@
 # 代码流程运行协议
 
-新开发流程从 `feature` 的 F1 或 `bug` 的 B1 建立运行。项目根目录可直接使用 `workflow-run flow`，已安装的 Skill 使用 `node <skills>/workflow/scripts/flow.mjs` 调用同一个入口。
+功能开发从 `feature` 的 F1 进入，缺陷修复从 `bug` 的 B1 进入，快速开发从 `devQ` 的 Q1 进入。项目根目录可直接使用 `workflow-run flow`，已安装的 Skill 使用 `node <skills>/workflow/scripts/flow.mjs` 调用同一个运行器。
 
 原有的 `run.mjs start --workflow <id>`、图运行的 `run.mjs show --id <runId>` 和 `reply`、`continue` 也接入同一运行器。已有检查点调用方可以继续使用原来的 `--kind`、`--size` 和需求索引。
 
@@ -32,6 +32,19 @@ workflow-run flow cancel --id <runId> --reason "用户取消"
 运行器自己检查答复契约、版本和轮次。需要并发控制的写命令可以附 `--expect-revision`。同一待办提交相同答复可以安全重试。`run.start` 每次运行一次，等待后恢复沿用原 `visitId`，循环或返工重入创建新 `visitId`。外部操作取得 `context.operationId`，可声明 `idempotent: true` 或提供 `recover` 核对中断前的副作用。结果不明确的操作会停下并报告其标识。
 
 核对外部回执后，可通过 `reconcile` 仅对这一笔状态为 `uncertain` 的操作提交 `{"evidence":"实际回执引用","outputs":{...}}`。人工复现的缺陷在 B1 用例中声明 `method: "manual"`，B1 和 B4 均向用户收取当轮代码版本对应的观察及证据引用。
+
+## devQ 快速开发
+
+`/devQ <任务>` 和终端的 `workflow-run /devQ "<任务>"` 直接创建 `workflowId=devQ` 的运行。也可用 `flow start --workflow devQ --input request.json`。开工时记录分支、起始提交和已有改动。任务、验证记录和交付结果保存在该运行的 `state.json`。
+
+| 节点 | 执行步骤与回执 |
+| --- | --- |
+| Q1 明确任务 | `inspectContext` 读取请求及相关代码，宿主答复实际文件和现状。`defineTask` 产出 `{goal,scope,criteria,check}`。范围以项目相对文件或以 `/` 结尾的目录表示，验收条件逐条命名，检查命令采用参数数组。人工检查以 `manual` 说明操作。宿主可返回 `{question}`，用户澄清后在原轮次定稿。 |
+| Q2 实现改动 | `implement` 执行任务后交回改动摘要。需要扩大范围时可交回 `{scopeChange: "原因"}`。`recordChange` 对比开工基线，记录变更路径和当前代码快照。越界时回 Q1，请用户重新定界或结束运行。 |
+| Q3 验证结果 | `runChecks` 执行任务单的命令或收取人工观察。检查失败时，宿主据实际输出区分环境和实现问题。环境故障在本节点 `retry`，实现错误回 Q2。`verifyCriteria` 收取每项条件的结果和证据，缺项在本轮补齐。 |
+| Q4 审查与交付 | `reviewChange` 审查实际变更与逐项证据。`confirmDelivery` 将摘要、快照、检查与遗留项交用户选择。`deliver` 完成，`repair` 携原因回 Q2，`rescope` 携新目标回 Q1。交付时逐项记录明确接受的阻塞风险。 |
+
+每次返工仍使用原运行 ID，按新快照重验。确认期间代码变化会回 Q2。用户结束任务用 `flow cancel --id <运行ID> --reason <原因>`。
 
 ## 项目装配
 

@@ -131,7 +131,7 @@ export function publishDocument(kind) {
     },
   };
 }
-function snapshot(ctx) {
+export function snapshot(ctx) {
   const branch = ctx.startup?.preflight?.branch ?? spawnSync('git', ['symbolic-ref', '--short', 'HEAD'], { cwd: ctx.root, encoding: 'utf8' }).stdout?.trim();
   return codeSnapshot(ctx.root, { branch, scope: { base: ctx.runInputs.base ?? 'HEAD' } });
 }

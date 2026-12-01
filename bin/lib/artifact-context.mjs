@@ -1,7 +1,7 @@
 // 普通聊天也会加载的项目级落盘约定；不依赖 DocNexus 或 skill 是否触发。
 import fs from 'node:fs';
 import path from 'node:path';
-import { HOME, ok } from './core.mjs';
+import { HOME, findManifests, ok } from './core.mjs';
 
 const START = '<!-- workflow-run:artifacts:start -->';
 const END = '<!-- workflow-run:artifacts:end -->';
@@ -16,20 +16,26 @@ const BLOCK = [
   `- \`${HOME}/docs/requirements/\` 只存通过 dev、project-review、create-tech-md-doc、create-release-md-doc 等工作流生成的正式需求产物。普通聊天不得为辅助文件调用 requirement.mjs bind / reindex、run.mjs 或 artifact.mjs，不创建或更新需求 meta.json，也不将这些文件计入需求产物和运行状态。`,
   '- 项目源码、测试、配置及已有文件的维护仍遵循项目原目录；工作流自身指定的临时目录、知识库等路径沿用各自规则。用户明确指定输出路径时按用户要求执行，不自动搬移已有文件。',
   END,
-].join('\n');
+];
 
 export function writeArtifactContext(root, envs) {
   const files = new Set();
   if (envs.includes('claude')) files.add('CLAUDE.md');
   if (envs.some((e) => ['codex', 'doubao', 'workbuddy'].includes(e))) files.add('AGENTS.md');
   if (envs.includes('qwen')) files.add('QWEN.md');
+  const full = findManifests(root).some(({ m }) => m.skills.workflow && !m.skills.workflow.runtimeOnly);
   for (const file of files) {
     const f = path.join(root, file);
+    const hosts = file === 'AGENTS.md' ? ['.agents', '.codebuddy'] : [file === 'QWEN.md' ? '.qwen' : '.claude'];
+    const quick = hosts.map(host => host + '/skills/devq/SKILL.md').find(rel => fs.existsSync(path.join(root, rel)));
+    const lines = full ? BLOCK.slice(0, -1) : [START, '## 快速开发入口', ''];
+    if (quick) lines.push(`- 用户实际输入完整命令词 \`/devQ\` 时，读取 \`${quick}\`，把其后的任务原文送给该入口，运行标识为 devQ。`);
+    const block = [...lines, END].join('\n');
     const cur = fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '';
     const a = cur.indexOf(START); const b = cur.indexOf(END);
     const next = a >= 0 && b > a
-      ? `${cur.slice(0, a)}${BLOCK}${cur.slice(b + END.length)}`
-      : `${cur}${!cur || cur.endsWith('\n\n') ? '' : cur.endsWith('\n') ? '\n' : '\n\n'}${BLOCK}\n`;
+      ? `${cur.slice(0, a)}${block}${cur.slice(b + END.length)}`
+      : `${cur}${!cur || cur.endsWith('\n\n') ? '' : cur.endsWith('\n') ? '\n' : '\n\n'}${block}\n`;
     if (next !== cur) { fs.writeFileSync(f, next); ok(`${file} 已写入文件落盘约定（普通聊天产物在 ${HOME}/other/）`); }
   }
 }
