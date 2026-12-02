@@ -39,13 +39,24 @@ F4 确认并保存实施方案后进入 F4A。运行器按以下顺序处理，F
 
 | 步骤 | 输入与回执 |
 | --- | --- |
-| `assessImpact` | 根据已确认的 F4 正文、F3 需求及实际接口和调用方返回 `{basis,changes:[{interface,change,audiences}]}`。纯内部变更用空数组和判断依据。仍需用户澄清时返回 `{question}`，用户以字符串答复后在原轮次继续。 |
+| `assessImpact` | 根据已确认的 F4 正文、F3 需求及实际接口和调用方返回 `{basis,changes:[{interface,change,audiences}]}`。运行器为本轮清单依次分配 `C1`、`C2` 等编号。纯内部变更用空数组和判断依据。仍需用户澄清时返回 `{question}`，用户以字符串答复后在原轮次继续。 |
 | `askGeneration` | 有对接影响时向用户展示变化和对接方。用户选本次跳过时返回 `{"choice":"skip"}`。生成用 `{"choice":"generate","audiences":["前端"]}`，选全部时可省略 `audiences`。 |
 | `loadTemplate` | 确认生成后读取 DocNexus 中的 `dev/integration-plan-template.md`。缺失时保留用户选择，按提示补导入后在原运行执行 `retry`。 |
-| `draftPlan` | 根据模板要求区和内容区，为所选对接方编写 Markdown。以 `{text,scenarios:[{audience,action,expected}]}` 交回正文和各方在正文中的操作、预期原文。运行器按本次读取的模板校验，草稿有误会携具体问题留在本步补齐。 |
-| `savePlan` | 记录 `not_applicable`、`declined` 或 `generated`。生成时保存文件，登记 F4 方案、模板的路径与摘要，以及所选对接方。向用户展示 `artifact.path`。 |
+| `draftPlan` | 根据团队模板编写 Markdown。以 `{text,scenarios:[{audience,changeIds,action,expected}]}` 交回场景，操作和预期取自正文。正文列出接口或事件原名。每个所选对接方的每项变更至少关联一个场景，例如履约系统的一次回放可覆盖 `["C1","C2"]`。旧格式省略 `changeIds` 时，仅在该方恰有一项变更时自动关联。 |
+| `savePlan` | 记录 `not_applicable`、`declined` 或 `generated`。生成时记录文件、F4 方案与模板版本，保存所选的变更和编号为 `S1`、`S2` 等的场景。向用户展示 `artifact.path`。 |
 
 评估或起草时发现 F4 契约互相矛盾，可以返回 `{conflict,evidence}`，分别说明冲突和具体依据。功能开发流程按本轮 F4 版本返回 F4 修订，确认新版后重新评估。升级前启动的运行使用创建时的装配续跑。
+
+生成方案后，F6 的 `verifyIntegration` 在回归检查通过后核对场景。宿主按本版方案的每个场景编号提交一条结果。以下回执记录了一项实测通过和一项待对方联调。
+
+```json
+[
+  {"scenarioId":"S1","result":"passed","evidence":"订单契约测试 refund-status 读取到 REFUNDING，测试记录 #127"},
+  {"scenarioId":"S2","result":"pending","reason":"履约团队需在联调环境回放退款事件，确认暂停派单"}
+]
+```
+
+实测失败用 `failed` 并附 `evidence`。F6 携失败证据回 F5，修复后的代码重新验证。待对方联调的场景可以随交付移交。F8 的确认材料和交付说明列出方案链接、逐项实测证据及仍待对方联调的原因。选择跳过或无对接影响时，F6 直接走常规验证。
 
 ## devQ 快速开发
 

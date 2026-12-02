@@ -21,7 +21,9 @@ description: "Explicitly requested dev workflow for feature development or bug f
 
 读取运行中的 `pending.recipient`、`prompt` 和 `data`。宿主待办按指定契约执行，用户待办向用户展示本轮材料并收取真实答复，再用 `flow.mjs reply --id <runId> --request <requestId> --input -` 提交。`running` 使用 `continue`，`blocked` 依据 `reason` 修正。按运行器返回的节点和轮次处理循环。完整命令、答复格式与恢复见[代码流程运行协议](../workflow/references/graph-runner.md)。
 
-功能开发确认 F4 方案后进入 F4A。发现跨系统接口影响时，向用户展示变化和对接方，一次询问生成给谁或本次跳过。用户选定后，按运行器提供的 DocNexus 模板编写。进入 F5 时若待办带有 `integrationPlan`，先向用户提供该文件链接，再执行实现。
+功能开发确认 F4 方案后进入 F4A。发现跨系统接口影响时，向用户展示变化和对接方，一次询问生成给谁或本次跳过。按 DocNexus 模板编写，每个所选对接方的每项变更都关联到具体场景。F5 收到 `integrationPlan` 时，先向用户提供文件链接，再执行实现。
+
+F6 收到联调场景时，逐项提交本版代码的实测证据，或说明仍待哪个对接方做什么。F8 确认交付时，向用户展示方案链接、已验证场景和待对方联调事项。
 
 恢复已有运行时先用 `flow.mjs list` 和 `show` 匹配本次任务。以下“历史运行”门禁和阶段说明适用于原需求 `meta.json` 中保存的旧运行，以及此前已获同意的旧快速通道。
 

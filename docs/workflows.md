@@ -34,7 +34,7 @@
 
 模板支持 `clarification`、`requirement`、`plan`、`integration`、`delivery`、`review`、`checklist`、`tech`、`release`。技术 / 上线方案命令需要开发分支和基线分支。PRD 使用 pageId 或 URL，Wiki 发布使用已有页面的 pageId 或含 pageId 的 URL。
 
-`/dev` 功能开发在 F4 确认实施方案后进入 F4A。接口、消息或回调影响前端或其他系统时，你可以选择全部对接方、指定对象或本次跳过。生成的联调方案按 DocNexus 团队模板校验，进入 F5 时可打开文件。纯内部改造直接推进。[F4A 的步骤与恢复](../workflow/references/graph-runner.md#功能开发-f4a-联调方案)
+`/dev` 功能开发在 F4 确认实施方案后进入 F4A。接口、消息或回调影响前端或其他系统时，你可以选择全部对接方、指定对象或本次跳过。生成的联调方案按 DocNexus 团队模板校验，覆盖所选对接方的每项契约变更。F5 提供方案链接，F6 逐场景验证，F8 交付说明汇总实测证据和待对方联调事项。纯内部改造直接推进。[联调方案的生成、验证与交付](../workflow/references/graph-runner.md#功能开发-f4a-联调方案)
 
 ## workflow：入口与项目画像
 

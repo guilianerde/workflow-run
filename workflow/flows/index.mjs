@@ -1,6 +1,7 @@
 import { projectPreflight } from './preflight.mjs';
 import { devQ } from './devq.mjs';
 import { integrationPlan } from './integration-plan.mjs';
+import { integrationFailed, integrationResults, publishFeatureDelivery, verifyIntegration } from './integration-verification.mjs';
 import { hash } from '../lib/code-snapshot.mjs';
 import {
   T, optional, ok, failed, wait, accept, hostTask, queryKnowledge, glossary, rulesService,
@@ -60,6 +61,23 @@ function verify(id, isBug) {
     accept: ({ verification: v }, ctx) => ({ pass: v.result === 'passed' && v.changeDigest === ctx.inputs.change.digest, reason: '检查未通过或版本不匹配' }),
   };
 }
+const featureRegression = verify('feature-verification', false);
+const featureVerification = {
+  ...featureRegression, inputs: { ...featureRegression.inputs, integrationPlan: optional(T.artifact) },
+  outputs: { ...featureRegression.outputs, integration: optional(integrationResults) },
+  steps: [...featureRegression.steps, { ...step('verifyIntegration', verifyIntegration, {
+    change: 'node.change', integrationPlan: 'node.integrationPlan', verification: 'regression.verification',
+  }), when: ({ integrationPlan }) => !!integrationPlan }],
+  accept(outputs, ctx) {
+    const regression = featureRegression.accept(outputs, ctx);
+    if (!regression.pass) return regression;
+    const { integrationPlan, change } = ctx.inputs;
+    const report = outputs.integration;
+    return { pass: integrationPlan ? report?.plan.path === integrationPlan.path && report.plan.digest === integrationPlan.digest &&
+      report.changeDigest === change.digest : !report,
+      reason: '需逐项记录本轮联调方案在本版代码上的验证结果' };
+  },
+};
 const auditInputs = { change: T.change, verification: T.verification };
 const audit = {
   id: 'code.review', inputs: auditInputs, outputs: { review: T.review }, reply: T.review, idempotent: true,
@@ -73,8 +91,9 @@ const auditNode = { id: 'code-review', goal: '取得本轮代码的独立审查�
   outputs: { review: T.review }, steps: [step('review', audit, fromNode(auditInputs))], accept };
 
 function delivery(includeReview) {
+  const integration = includeReview ? {} : { integration: optional(integrationResults) };
   const decision = {
-    id: 'delivery.choose', inputs: { ...auditInputs, review: T.review }, outputs: { document: T.document }, reply: T.decision, idempotent: true,
+    id: 'delivery.choose', inputs: { ...auditInputs, review: T.review, ...integration }, outputs: { document: T.document }, reply: T.decision, idempotent: true,
     run: (ctx, data) => staleChange(ctx, data.change) ?? wait('user', '选择 deliver 或 repair。交付时在 acceptedRisks 中逐项明确接受遗留阻塞风险。', data),
     resume(ctx, { change, review, verification: v }, choice) {
       const stale = staleChange(ctx, change);
@@ -92,8 +111,9 @@ function delivery(includeReview) {
   return { id: includeReview ? 'bug-delivery' : 'feature-delivery', goal: '取得绑定当前版本的交付决定，生成交付说明',
     inputs: includeReview ? auditInputs : decision.inputs, outputs: { delivery: T.artifact }, steps: [
       ...(includeReview ? [step('review', audit, fromNode(auditInputs))] : []),
-      step('choose', decision, { ...fromNode(auditInputs), review: reviewRef }),
-      step('publish', publishDocument('delivery'), { document: 'choose.document' }),
+      step('choose', decision, { ...fromNode(decision.inputs), review: reviewRef }),
+      includeReview ? step('publish', publishDocument('delivery'), { document: 'choose.document' }) :
+        step('publish', publishFeatureDelivery, { document: 'choose.document', change: 'node.change', integration: 'node.integration' }),
     ], accept };
 }
 const draftChanged = ({ evidence, steps }) => evidence.confirmed === false && !!steps.write?.document && hash(steps.write.document.text) === evidence.digest;
@@ -114,9 +134,11 @@ export const feature = {
       { impact: 'assessImpact.impact', outcome: 'savePlan.outcome', artifact: 'savePlan.artifact' }),
     position('F5', implement('feature-change', { plan: T.artifact, integrationPlan: optional(T.artifact) }),
       { plan: 'F4.artifact', integrationPlan: 'F4A.artifact' }, { change: 'snapshot.change' }),
-    position('F6', verify('feature-verification', false), { change: 'F5.change' }, { verification: 'regression.verification' }),
+    position('F6', featureVerification, { change: 'F5.change', integrationPlan: 'F4A.artifact' },
+      { verification: 'regression.verification', integration: 'verifyIntegration.integration' }),
     position('F7', auditNode, { change: 'F5.change', verification: 'F6.verification' }, { review: 'review.review' }),
-    position('F8', delivery(false), { change: 'F5.change', verification: 'F6.verification', review: 'F7.review' }, { delivery: 'publish.artifact' }),
+    position('F8', delivery(false), { change: 'F5.change', verification: 'F6.verification', review: 'F7.review', integration: 'F6.integration' },
+      { delivery: 'publish.artifact' }),
   ],
   transitions: [
     forward('F1', 'F2'),
@@ -125,7 +147,7 @@ export const feature = {
     forward('F3', 'F4'), rework('F3', 'F2', draftChanged), forward('F4', 'F4A'), rework('F4', 'F4', draftChanged),
     forward('F4A', 'F5'), rework('F4A', 'F4', ({ evidence, inputs }) => evidence.kind === 'contract-conflict' &&
       evidence.plan?.digest === inputs.plan.digest && T.text.validate(evidence.detail)),
-    forward('F5', 'F6'), forward('F6', 'F7'), rework('F6', 'F5', ctx => verificationFailed(ctx) || changed(ctx)), forward('F7', 'F8'),
+    forward('F5', 'F6'), forward('F6', 'F7'), rework('F6', 'F5', ctx => verificationFailed(ctx) || changed(ctx) || integrationFailed(ctx)), forward('F7', 'F8'),
     rework('F7', 'F5', changed), forward('F8', '$end'), rework('F8', 'F5', ctx => repairChosen(ctx) || changed(ctx)),
   ],
 };

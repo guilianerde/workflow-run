@@ -1,14 +1,16 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { contract } from '../core/assembly.mjs';
-import { hash } from '../lib/code-snapshot.mjs';
+import { canonicalJson, hash } from '../lib/code-snapshot.mjs';
 import { templateParts } from '../lib/template-parts.mjs';
 import { T, failed, ok, optional, publishDocument, wait } from './modules.mjs';
 
 const text = T.text.validate;
 const names = list => Array.isArray(list) && list.length > 0 && list.every(text) && new Set(list).size === list.length;
+const validChange = c => text(c?.interface) && text(c.change) && names(c.audiences);
+const changeId = index => 'C' + (index + 1);
 const impactType = contract('integration-impact', v => text(v?.basis) && Array.isArray(v.changes) &&
-  v.changes.every(c => text(c?.interface) && text(c.change) && names(c.audiences)));
+  v.changes.every(validChange));
 const selectionType = contract('integration-selection', s => ['not_applicable', 'declined'].includes(s?.choice) ||
   (s?.choice === 'generate' && names(s.audiences)));
 const templateType = contract('integration-template', t => T.artifact.validate(t) && text(t.text));
@@ -17,7 +19,7 @@ const conflict = r => text(r?.conflict) && text(r.evidence);
 const planConflict = (plan, reply) => ({ status: 'rework', reason: reply.conflict,
   evidence: { kind: 'contract-conflict', plan, detail: reply.evidence } });
 
-function readVersion(root, ref) {
+export function readVersion(root, ref) {
   const body = fs.readFileSync(path.resolve(root, ref.path), 'utf8');
   if (hash(body) !== ref.digest) throw new Error('文档与已确认的版本不符，请核对并恢复 ' + ref.path);
   return body;
@@ -36,7 +38,10 @@ const assessImpact = {
   },
   resume(ctx, inputs, reply, { question, clarifications }) {
     if (question && text(reply)) return this.run(ctx, inputs, [...clarifications, { question, answer: reply }]);
-    if (!question && impactType.validate(reply)) return ok({ impact: reply });
+    if (!question && impactType.validate(reply)) {
+      const changes = reply.changes.map((change, i) => ({ ...change, id: changeId(i) }));
+      return ok({ impact: { basis: reply.basis, changes } });
+    }
     if (!question && conflict(reply)) return planConflict(inputs.plan, reply);
     const ask = question || reply?.question;
     return text(ask) ? { ...wait('user', ask), checkpoint: { question: ask, clarifications } } : this.run(ctx, inputs, clarifications);
@@ -76,19 +81,45 @@ const loadTemplate = {
   },
 };
 
+const scenarioText = s => text(s?.audience) && text(s.action) && text(s.expected);
 const draftType = contract('integration-draft', d => T.document.validate(d) && Array.isArray(d.scenarios) &&
-  d.scenarios.every(s => text(s?.audience) && text(s.action) && text(s.expected)));
+  d.scenarios.every(s => scenarioText(s) && (s.changeIds === undefined || Array.isArray(s.changeIds))));
+const selectedChanges = (impact, audiences) => impact.changes
+  .map((c, i) => ({ ...c, id: c.id ?? changeId(i), audiences: c.audiences.filter(a => audiences.includes(a)) }))
+  .filter(c => c.audiences.length);
+
+function coverageErrors(changes, scenarios) {
+  const errors = [];
+  for (const s of scenarios) {
+    const available = changes.filter(c => c.audiences.includes(s.audience)).map(c => c.id);
+    if (!names(s.changeIds) || s.changeIds.some(id => !available.includes(id))) {
+      errors.push(s.audience + ' 的场景需引用该方适用的变更编号：' + available.join('、'));
+    }
+  }
+  for (const c of changes) {
+    for (const audience of c.audiences) {
+      if (!scenarios.some(s => s.audience === audience && s.changeIds.includes(c.id))) {
+        errors.push(audience + ' 缺少联调场景：' + c.id + ' ' + c.interface + '（' + c.change + '）');
+      }
+    }
+  }
+  return errors;
+}
+
+export const checklistType = contract('integration-checklist', v => Array.isArray(v?.changes) && v.changes.every(validChange) &&
+  names(v.changes.map(c => c.id)) && Array.isArray(v.scenarios) && v.scenarios.every(s => scenarioText(s) && Array.isArray(s.changeIds)) &&
+  names(v.scenarios.map(s => s.id)) && !coverageErrors(v.changes, v.scenarios).length);
 const selectedPorts = { plan: T.artifact, selection: selectionType, template: optional(templateType) };
 const draftPlan = {
-  id: 'integration.draft', inputs: { ...selectedPorts, impact: impactType }, outputs: { document: T.document }, idempotent: true,
+  id: 'integration.draft', inputs: { ...selectedPorts, impact: impactType }, outputs: { document: T.document, checklist: checklistType }, idempotent: true,
   reply: contract('integration-draft-reply', r => draftType.validate(r) || conflict(r)),
   run({ root }, { plan, selection, impact, template }, feedback = {}) {
     const { rules = '', content } = templateParts(template.text);
-    const changes = impact.changes.map(c => ({ ...c, audiences: c.audiences.filter(a => selection.audiences.includes(a)) }))
-      .filter(c => c.audiences.length);
+    const changes = selectedChanges(impact, selection.audiences);
     return wait('host', '依据本轮 F4 契约和 DocNexus 模板起草一份联调方案。遵循 rules，按 content 填写正文。' +
       '覆盖所选各方的适配和联调操作，样例及预期取自已确认的约定，未定环境信息标为待补。' +
-      '返回 {text,scenarios:[{audience,action,expected}]}，从正文摘录每个对接方的操作和预期。方案约定冲突时返回 {conflict,evidence}。',
+      '在正文写明场景涉及的接口或事件原名。返回 {text,scenarios:[{audience,changeIds,action,expected}]}，从正文摘录操作和预期。' +
+      '每个对接方的每项变更都要有场景，changeIds 可引用该方的一项或多项变更编号。方案约定冲突时返回 {conflict,evidence}。',
     { plan, planText: readVersion(root, plan), audiences: selection.audiences, changes,
       template: { path: template.path, digest: template.digest, rules, content }, ...feedback });
   },
@@ -96,29 +127,37 @@ const draftPlan = {
     if (conflict(draft)) return planConflict(inputs.plan, draft);
     const { lint } = await import('../scripts/lint-doc.mjs');
     const { errors } = lint(draft.text, inputs.template.text);
-    const { audiences } = inputs.selection;
-    for (const audience of audiences) {
-      if (!draft.scenarios.some(s => s.audience === audience) || !draft.text.includes(audience)) errors.push('缺少对接方及其联调场景：' + audience);
-    }
-    for (const s of draft.scenarios) {
-      if (!audiences.includes(s.audience) || !draft.text.includes(s.action) || !draft.text.includes(s.expected)) {
-        errors.push('请核对联调场景的对接方、正文操作和预期：' + s.audience);
+    const changes = selectedChanges(inputs.impact, inputs.selection.audiences);
+    const scenarios = draft.scenarios.map(({ audience, changeIds, action, expected }, i) => {
+      // 旧格式的场景仅在该方只有一项变更时能唯一关联。
+      const applicable = changes.filter(c => c.audiences.includes(audience));
+      const ids = changeIds ?? (applicable.length === 1 ? [applicable[0].id] : []);
+      if (![audience, action, expected].every(value => draft.text.includes(value))) {
+        errors.push('请核对联调场景的对接方、正文操作和预期：' + audience);
       }
+      return { id: 'S' + (i + 1), audience, changeIds: ids, action, expected };
+    });
+    // HTTP 方法和路径可以分放在 Markdown 的相邻单元格或代码片段中。
+    const body = draft.text.replace(/[\s`|]+/g, ' ');
+    for (const c of changes) {
+      if (!body.includes(c.interface.trim().replace(/\s+/g, ' '))) errors.push('正文缺少契约：' + c.id + ' ' + c.interface);
     }
-    return errors.length ? this.run(ctx, inputs, { errors, previous: draft.text }) : ok({ document: { text: draft.text } });
+    errors.push(...coverageErrors(changes, scenarios));
+    return errors.length ? this.run(ctx, inputs, { errors, previous: draft.text }) :
+      ok({ document: { text: draft.text }, checklist: { changes, scenarios } });
   },
 };
 
 const publish = publishDocument('integration-plan');
 const savePlan = {
-  id: 'integration.save', inputs: { ...selectedPorts, document: optional(T.document) },
+  id: 'integration.save', inputs: { ...selectedPorts, document: optional(T.document), checklist: optional(checklistType) },
   outputs: { outcome: outcomeType, artifact: optional(T.artifact) }, idempotent: true,
-  run(ctx, { plan, selection, template, document }) {
+  run(ctx, { plan, selection, template, document, checklist }) {
     readVersion(ctx.root, plan);
     if (selection.choice !== 'generate') return ok({ outcome: selection.choice });
     const result = publish.run(ctx, { document });
     if (result.status !== 'ok') return result;
-    return ok({ outcome: 'generated', artifact: { ...result.outputs.artifact, plan, audiences: selection.audiences,
+    return ok({ outcome: 'generated', artifact: { ...result.outputs.artifact, ...checklist, plan, audiences: selection.audiences,
       template: { source: 'docnexus', path: template.path, digest: template.digest } } });
   },
 };
@@ -126,19 +165,20 @@ const savePlan = {
 const selected = ({ selection }) => selection.choice === 'generate';
 const selectedFrom = { plan: 'node.plan', selection: 'askGeneration.selection', template: 'loadTemplate.template' };
 export const integrationPlan = {
-  id: 'integration-plan', version: 1, goal: '识别接口影响，按用户选择为对接方生成联调方案', inputs: sourcePorts,
+  id: 'integration-plan', version: 2, goal: '识别接口影响，按用户选择为对接方生成联调方案', inputs: sourcePorts,
   outputs: { impact: impactType, ...savePlan.outputs },
   steps: [
     { id: 'assessImpact', use: assessImpact, from: { plan: 'node.plan', requirement: 'node.requirement' } },
     { id: 'askGeneration', use: askGeneration, from: { impact: 'assessImpact.impact' } },
     { id: 'loadTemplate', use: loadTemplate, from: { selection: 'askGeneration.selection' }, when: selected },
     { id: 'draftPlan', use: draftPlan, from: { ...selectedFrom, impact: 'assessImpact.impact' }, when: selected },
-    { id: 'savePlan', use: savePlan, from: { ...selectedFrom, document: 'draftPlan.document' } },
+    { id: 'savePlan', use: savePlan, from: { ...selectedFrom, document: 'draftPlan.document', checklist: 'draftPlan.checklist' } },
   ],
   accept({ impact, outcome, artifact }, { inputs }) {
     const pass = outcome === 'generated'
-      ? artifact?.plan?.digest === inputs.plan.digest && T.artifact.validate(artifact.template) &&
-        names(artifact.audiences) && artifact.audiences.every(a => audiencesOf(impact).includes(a))
+      ? artifact?.plan?.digest === inputs.plan.digest && T.artifact.validate(artifact.template) && checklistType.validate(artifact) &&
+        names(artifact.audiences) && artifact.audiences.every(a => audiencesOf(impact).includes(a)) &&
+        canonicalJson(artifact.changes) === canonicalJson(selectedChanges(impact, artifact.audiences))
       : !artifact && (outcome === 'not_applicable' ? impact.changes.length === 0 : impact.changes.length > 0);
     return { pass, reason: '需要本轮的影响判断、用户选择和对应的联调产物' };
   },
