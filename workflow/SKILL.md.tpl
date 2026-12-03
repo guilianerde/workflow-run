@@ -31,7 +31,7 @@ description: "Entry point for project workflow commands: /workflow, project prof
 | `/dev --bug`，或明确要求使用 dev 缺陷修复流程 | `dev --bug` | 用户选择修复流程 |
 | 普通分析、改代码、修 bug、重构、测试、提交 / 推送 | 当前会话直接处理 | 不自动进入 dev，不创建需求或运行 |
 | 审代码、审分支、合并前检查 | `project-review` | |
-| 独立查询数据、代码关系或配置 | `node <skills>/workflow/scripts/resolve.mjs tools` | 从返回的意图和入口选择已公开工具，再执行其使用说明 |
+| 独立查询数据、代码关系或配置 | `node <skills>/workflow/scripts/resolve.mjs tools` | 按意图选择已公开工具，读取该项的 `guide` 获取调用说明 |
 | 根据分支 diff 出技术方案 | `create-tech-md-doc` | 可带 `--prd` |
 | 根据分支 diff 出上线方案 | `create-release-md-doc` | 可带 `--tech` 复用技术方案 |
 | 把 md 发布到 wiki | `md-to-wiki` | 需 wiki 已配置 |

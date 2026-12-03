@@ -112,4 +112,4 @@ export default core => ({
 
 省略 `nacosFlag` 时 B2 跳过查询。提供它时，运行记录的 `visits[].steps.nacosFlag.children` 给出 `node.nacos` 操作和结果，`diagnose` 收到相同的证据。修复连接后运行 `flow retry --id <运行ID>` 可重试。另一个 `examples/query-tools/investigation.mjs` 示例注册 `core.database` 和功能开发的 `workflow.codeGraph`。缺陷流程可传 `databaseQuery: { "conn": "test", "tables": ["orders"], "indexes": true }`，功能开发可传 `codeQuery: { "command": "tables", "table": "orders" }`。
 
-独立工具入口用 `resolve.mjs tools` 查看。更改 `workflow-run/capabilities.json` 中某单元的 `standalone.visibleToAgent` 后执行安装或升级。关闭独立入口时，装配仍可按单元名称加载实现。
+独立工具入口及指引用 `resolve.mjs tools` 查看。更改 `workflow-run/capabilities.json` 中某单元的 `standalone.visibleToAgent` 后执行安装或升级。`supported: false` 的单元可按名加载并挂载，尝试公开该单元会在安装或装配时收到配置错误。

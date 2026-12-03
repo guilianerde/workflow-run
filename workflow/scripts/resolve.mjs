@@ -8,7 +8,7 @@
 //   node .agents/skills/workflow/scripts/resolve.mjs profile                     # 项目画像与空字段
 //   node .agents/skills/workflow/scripts/resolve.mjs infer-profile               # 从仓库推断画像草稿（带依据，不写文件）
 //   node .agents/skills/workflow/scripts/resolve.mjs category <skill>             # 该 skill 写入 DocNexus 时的显式分类
-//   node .agents/skills/workflow/scripts/resolve.mjs tools                       # 当前公开的独立能力入口
+//   node .agents/skills/workflow/scripts/resolve.mjs tools [单元名]               # 独立工具目录或选中单元的指引
 //   node .agents/skills/workflow/scripts/resolve.mjs status                      # 能力探测（/workflow status）
 //   node .agents/skills/workflow/scripts/resolve.mjs env                         # 本机系统与终端（安装时记录），写终端命令按它来
 //   node .agents/skills/workflow/scripts/resolve.mjs env --check                 # 核对画像里的开发环境配置（JDK / Maven / Node 路径）在本机是否存在
@@ -21,29 +21,17 @@ import { inferProfile } from './infer-profile.mjs';
 import { layout, TEMPLATES_DIR, detectEnv, SHELL_NOTES, readEnv, expandPath, readToolchain, checkToolchain, readProfile } from '../lib/project.mjs';
 export { detectEnv, SHELL_NOTES, readEnv, expandPath, readToolchain, checkToolchain, readProfile } from '../lib/project.mjs';
 import { capabilities, DOCNEXUS_HINT, docnexusWorkspace, docnexusConnected } from '../lib/capabilities.mjs';
+import { installedSkillMetas, publishedTools } from '../lib/capability-units.mjs';
 export { docnexusRoot, docnexusWorkspace, docnexusConnected, docnexusBin, codegraphStatus } from '../lib/capabilities.mjs';
 
 const SKILLS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
 const rel = (root, p) => path.relative(root, p).split(path.sep).join('/');
 
-function skillMetas() {
-  const out = [];
-  for (const d of fs.readdirSync(SKILLS_DIR, { withFileTypes: true })) {
-    const m = d.isDirectory() || d.isSymbolicLink() ? readJson(path.join(SKILLS_DIR, d.name, 'skill.json')) : null;
-    if (m?.name) out.push({ templates: [], ...m });
-  }
-  return out;
-}
+const skillMetas = () => installedSkillMetas(SKILLS_DIR);
 
 export const skillMeta = (name) => skillMetas().find((m) => m.name === name);
 
-const published = m => fs.existsSync(path.join(SKILLS_DIR, m.name, 'SKILL.md'));
-export function standaloneTools(root, metas = skillMetas()) {
-  return metas.filter(m => m.capability && published(m)).map(m => ({
-    id: m.name, intent: m.capability.standalone.intent, entry: rel(root, path.join(SKILLS_DIR, m.name, 'SKILL.md')),
-  })).sort((a, b) => a.id.localeCompare(b.id));
-}
+export const standaloneTools = (root, id) => publishedTools(root, { id, activeBase: SKILLS_DIR });
 
 export function resolveTemplate(root, skill, id) {
   const meta = skillMeta(skill);
@@ -97,17 +85,19 @@ export function resolveCategory(root, skill) {
 
 // 本机系统与终端：安装时检测一次，写进 workflow/profile.local.json 的 env（个人设置，不提交，各人各机器不同）。
 // agent 写命令时按它来，不必每次自己探测（uname、$PSVersionTable）。没记录时（还没重跑安装器）当场检测系统，终端为 null
-export function status(root) {
+export async function status(root) {
   const p = readProfile(root);
   const caps = capabilities(root);
   const metas = skillMetas();
-  for (const m of metas) if (m.capability && !published(m)) delete caps[m.capability.statusKey];
+  const standalone = await standaloneTools(root);
+  const published = new Set(standalone.map(tool => tool.id));
+  for (const m of metas) if (m.capability && !published.has(m.name)) delete caps[m.capability.statusKey];
   const templates = metas.flatMap((m) => m.templates.map((t) => resolveTemplate(root, m.name, t.id)));
   return {
     ...caps,
     // 已安装的 skill（--skills 子集安装时只有一部分），路由前据此判断目标 skill 是否可用
-    skills: metas.filter(m => !m.capability || published(m)).map(m => m.name),
-    standalone: standaloneTools(root, metas),
+    skills: metas.filter(m => !m.capability || published.has(m.name)).map(m => m.name),
+    standalone,
     // 本机系统与终端（安装时记录），写命令按它来
     env: readEnv(root),
     profile: { ok: p.complete, empty: p.empty, how: p.complete ? null : '运行 /workflow profile' },
@@ -129,7 +119,7 @@ export function status(root) {
   };
 }
 
-function main(argv) {
+async function main(argv) {
   let root = process.cwd();
   const args = [];
   for (let i = 0; i < argv.length; i++) {
@@ -139,14 +129,16 @@ function main(argv) {
   const [cmd, ...rest] = args;
   const print = (o) => console.log(JSON.stringify(o, null, 2));
   switch (cmd) {
-    case 'tools': print(standaloneTools(root)); return 0;
+    case 'tools':
+      if (rest.length > 1) break;
+      print(await standaloneTools(root, rest[0])); return 0;
     case 'template': {
       if (rest.length !== 2) break;
       const r = resolveTemplate(root, rest[0], rest[1]);
       print(r);
       return r.ok ? 0 : r.error === 'missing' ? 2 : 1;
     }
-    case 'templates': print(status(root).templates); return 0;
+    case 'templates': print((await status(root)).templates); return 0;
     case 'profile': print(readProfile(root)); return 0;
     case 'infer-profile': print({ current: readProfile(root).profile, ...inferProfile(root) }); return 0;
     case 'category': {
@@ -155,15 +147,18 @@ function main(argv) {
       print(r);
       return r.ok ? 0 : 1;
     }
-    case 'status': print(status(root)); return 0;
+    case 'status': print(await status(root)); return 0;
     case 'env':
       // env（默认）：本机系统与终端；--check：核对画像里的开发环境配置在本机是否存在
       if (rest.includes('--check') || rest.includes('--resolve')) { print(checkToolchain(root)); return 0; }
       print(readEnv(root)); return 0;
   }
-  console.error('用法: resolve.mjs [--root <项目根>] template <skill> <文件名> | templates | profile | infer-profile | category <skill> | status | tools | env [--check]');
+  console.error('用法: resolve.mjs [--root <项目根>] template <skill> <文件名> | templates | profile | infer-profile | category <skill> | status | tools [单元名] | env [--check]');
   return 1;
 }
 
-const invoked = process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url));
-if (invoked) process.exit(main(process.argv.slice(2)));
+const invoked = process.argv[1] && fs.existsSync(process.argv[1]) && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url));
+if (invoked) main(process.argv.slice(2)).then(code => { process.exitCode = code; }).catch(error => {
+  console.error(error.message);
+  process.exitCode = 1;
+});

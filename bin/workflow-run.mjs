@@ -18,6 +18,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { seedTemplates, updateTemplates } from './seed-templates.mjs';
 import { standaloneVisibility } from './skills.mjs';
+import { publishedTools } from '../workflow/lib/capability-units.mjs';
 import { TPL_DIR, PKG, ENV_NAMES, CANON_DIR, LINK_ENVS, HOME, SKILLS, SKILL_LIST, findManifests, resolveSkillSelection, step, ok, warn, CliError, fail, isAdminTerminal } from './lib/core.mjs';
 import { ask, closePrompt } from './lib/prompt.mjs';
 import { findExistingDbConfig, getDb } from './lib/db.mjs';
@@ -32,12 +33,13 @@ import { docsRepo } from './lib/docsrepo.mjs';
 import { findLegacy, legacyMessage } from './lib/legacy.mjs';
 
 // ---------------------------------------------------------------- 参数
-const COMMANDS = ['init', 'upgrade', 'doctor', 'uninstall', 'seed-templates', 'report', 'feedback', 'view', 'docs-repo', 'flow', '/devQ'];
+const COMMANDS = ['init', 'upgrade', 'doctor', 'uninstall', 'seed-templates', 'report', 'feedback', 'view', 'docs-repo', 'flow', 'tools', '/devQ'];
 const HELP = `用法: workflow-run [命令] [选项]
 
 命令：
   /devQ <任务>         从 Q1 启动快速开发流程，使用 - 从标准输入读任务原文
   flow <动作>          运行代码装配的流程。flow --help 查看启动、答复与恢复命令
+  tools [单元名]       列出本项目公开的独立工具，指定单元时返回调用指引
   init（默认）         安装或重装 skills
   upgrade              按安装清单里的环境与模式非交互升级到当前版本（保留数据库配置等用户配置；skills 文件一律更新为新版，手改过的先备份到 workflow-run/tmp/upgrade-backup/）；
                        加 --with-docnexus 时把 DocNexus 包也升到最新版（@latest），刷新 skill 链接与 CLAUDE.md / AGENTS.md 段落，并导入新增的文档模板（只新增，不覆盖已有模板）；不加则复用已安装的 DocNexus；缺失时自动安装，并导入新增模板
@@ -113,6 +115,7 @@ function parseArgs(argv) {
           o.cmd = a; cmdGiven = true; break;
         }
         if (o.cmd === 'docs-repo' && !o.url && !a.startsWith('-')) { o.url = a; break; }
+        if (o.cmd === 'tools' && o.tool === undefined && !a.startsWith('-')) { o.tool = a; break; }
         fail(`未知参数: ${a}\n${HELP}`);
     }
   }
@@ -146,6 +149,10 @@ async function resolveEnvs(o) {
 // ================================================================= main
 async function main() {
   let o = parseArgs(process.argv.slice(2));
+  if (o.cmd === 'tools') {
+    console.log(JSON.stringify(await publishedTools(o.root, { id: o.tool }), null, 2));
+    return 0;
+  }
   if (o.cmd === '/devQ') {
     const { main: quick } = await import('../devq/scripts/start.mjs');
     return quick(o.root, o.flowArgs);
@@ -205,7 +212,7 @@ async function main() {
   ${again}`);
   }
   if (o.cmd === 'upgrade') o = upgradeOptions(o);
-  const visibility = standaloneVisibility(o.root, SKILL_LIST);
+  const visibility = await standaloneVisibility(o.root, SKILL_LIST);
   const sel = await resolveEnvs(o);
   step(`目标环境：${sel.join(' ')}`);
   let skills;

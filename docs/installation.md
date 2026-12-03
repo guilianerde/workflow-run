@@ -52,7 +52,9 @@ npx @rowansenne/workflow-run --envs codex --skills nacos-config,database-query,c
 }
 ```
 
-执行 `workflow-run upgrade` 或重新安装后生效。设置为 `true` 或移除该覆盖，再执行升级即可恢复入口。连接配置、查询模块和共享挂载可继续使用。已安装 workflow 时，运行 `node <skills>/workflow/scripts/resolve.mjs tools` 查看公开的工具。Agent 刷新发现列表的时机由宿主决定。节点级挂载及输入见[运行协议](../workflow/references/graph-runner.md)。
+执行 `workflow-run upgrade` 或重新安装后同步宿主入口。对 Nacos 设置为 `true` 或移除覆盖，再执行升级即可恢复入口。连接配置、查询模块和共享挂载可继续使用。单独选装工具后即可运行 `workflow-run tools` 查看项目公开的工具，再用 `workflow-run tools nacos-config` 读取它的使用指引。已安装 workflow 时也可用 `node <skills>/workflow/scripts/resolve.mjs tools [单元名]`。Agent 刷新发现列表的时机由宿主决定。节点级挂载及输入见[运行协议](../workflow/references/graph-runner.md)。
+
+单元作者声明 `supported: false` 时，项目可将它挂为共享能力。项目配置尝试开启它的独立入口会报错。能力单元须显式提供合法声明，详见[独立入口声明与旧清单兼容](workflow-node-plugin-architecture.md#能力单元的独立入口声明)。
 
 ### 单独安装 devQ
 

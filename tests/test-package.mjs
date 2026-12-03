@@ -77,6 +77,8 @@ test('npm 发布包：安装 CLI、全部 skills、执行已安装脚本、卸�
   const core = workflow.createWorkflow({ root });
   const units = JSON.parse(run(process.execPath, [path.join(root, '.agents/skills/workflow/scripts/resolve.mjs'), 'tools']));
   assert.deepEqual(units.map(u => u.id), ['code-graph', 'database-query', 'nacos-config']);
+  const detail = JSON.parse(run(process.execPath, [cli, 'tools', 'nacos-config']));
+  assert.equal(detail.instructions, fs.readFileSync(path.join(root, detail.guide), 'utf8'));
   const sample = path.join(installed, 'examples/query-tools');
   const nacosDefinitions = JSON.parse(npm(['exec', '--offline', '--', 'workflow-run', 'flow', 'definitions', '--assembly', path.join(sample, 'assembly.mjs')]));
   for (const flow of nacosDefinitions) for (const node of flow.nodes) {

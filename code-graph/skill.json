@@ -5,7 +5,6 @@
   "optional": [],
   "capability": {
     "module": "capability.mjs",
-    "statusKey": "codegraph",
-    "standalone": { "visibleToAgent": true, "intent": "查代码影响面、调用方、MQ、定时任务和表引用" }
+    "statusKey": "codegraph"
   }
 }

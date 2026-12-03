@@ -31,7 +31,7 @@ export function validateValues(specs, values, where) {
     if (!owns(values, name) || port(spec).validate(values[name]) !== true) fail(where, `端口 ${name} 缺失或不符合 ${port(spec).id}`);
   }
 }
-function moduleDef(use, where) {
+export function validateModule(use, where) {
   if (!use?.id || typeof use.run !== 'function') fail(where, '需要含 id 和 run 的模块');
   ports(use.inputs, where); ports(use.outputs, where);
   for (const key of ['resume', 'recover']) if (use[key] !== undefined && typeof use[key] !== 'function') fail(where, `${key} 需要函数`);
@@ -53,7 +53,7 @@ function shared(items, scope, where) {
   const map = indexed(items ?? [], 'id', where);
   return Object.fromEntries([...map].map(([id, item]) => {
     fields(item, ['id', 'use'], where);
-    moduleDef(item.use, `${where}.${id}`);
+    validateModule(item.use, `${where}.${id}`);
     return [`${scope}.${id}`, item.use];
   }));
 }
@@ -83,7 +83,7 @@ function plan(items, node, flow, startup, where) {
     const label = `${where}.${id}`;
     if (['run', ...scopes].includes(id)) fail(label, '步骤标识与保留作用域重名');
     fields(step, ['id', 'use', 'from', 'uses', 'after', 'order', 'when', 'onError', ...(step.on ? ['on'] : [])], label);
-    moduleDef(step.use, label);
+    validateModule(step.use, label);
     if (!Number.isFinite(step.order ?? 100) || typeof (step.when ?? (() => true)) !== 'function' ||
       !['continue', 'block'].includes(step.onError ?? 'block')) fail(label, '无效调度条件');
     if (!Array.isArray(step.after ?? []) || !Array.isArray(step.uses ?? [])) fail(label, 'after/uses 需要数组');

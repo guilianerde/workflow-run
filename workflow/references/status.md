@@ -1,6 +1,6 @@
 # `/workflow status` 输出
 
-独立工具目录来自 `resolve.mjs tools`（亦即 `status.standalone`）。列表只包含当前环境已发布的独立 Skill。
+独立工具目录来自 `resolve.mjs tools`（亦即 `status.standalone`）。列表仅包含目标安装环境公开的能力单元。用 `resolve.mjs tools <单元名>` 按需取得调用指引。
 
 先运行 `node <skills>/workflow/scripts/flow.mjs list` 查看项目中的代码流程，再用 `show --id <运行id>` 查看本轮节点、实际挂载顺序、等待对象及最近一次转移。启动与答复命令见[运行协议](graph-runner.md)。以下分支阶段和需求产物视图也适用于旧运行。
 

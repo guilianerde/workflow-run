@@ -83,13 +83,14 @@ function normalizeRoot(root) {
 
 export async function loadRunner(root, supplied) {
   const projectRoot = normalizeRoot(root);
+  const units = await projectUnits(projectRoot);
   const file = path.resolve(projectRoot, supplied ?? 'workflow-run/assembly.mjs');
   if (!supplied && !fs.existsSync(file)) return createRunner({ root: projectRoot, core: builtins });
   const digest = hash(fs.readFileSync(file));
   const url = pathToFileURL(file);
   url.searchParams.set('version', digest);
   const loaded = (await import(url)).default;
-  const core = typeof loaded === 'function' ? await loaded(copyDeclarations(builtins), projectUnits(projectRoot)) : loaded;
+  const core = typeof loaded === 'function' ? await loaded(copyDeclarations(builtins), units) : loaded;
   if (!core?.workflows) throw new Error('装配模块须默认导出核心定义或接收 builtins 的装配函数');
   return createRunner({ root: projectRoot, core: { ...core, version: [core.version ?? null, digest] } });
 }

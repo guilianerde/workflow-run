@@ -439,7 +439,36 @@ flowchart LR
 | 关 | B2 注册 `node.nacos` | 工具目录收起独立入口，B2 按名调用同一实现 |
 | 关 | 无 | 工具代码可以安装，运行器没有为它注册共享名称 |
 
-单元的 `skill.json` 声明模块、默认独立入口可见性和用途。`workflow-run/capabilities.json` 可以覆盖 `standalone.visibleToAgent`，执行安装或升级后生效。`resolve.mjs tools` 列出当前安装环境实际发布的独立工具。该开关管理本包提供的入口。终端文件访问、外部 MCP、管理员查看的挂载定义和运行记录各有自己的权限边界。
+### 能力单元的独立入口声明
+
+每个以 `skill.json` 的 `capability.module` 登记的单元都必须显式声明 `standalone`，包括内置单元和仅供挂载的单元。单元的 `capability.mjs` 默认导出含 `id, inputs, outputs, run` 的执行模块，同时具名导出入口声明。各层的挂载条目只引用执行模块。
+
+支持独立调用的 Nacos 单元按下面的形式声明。
+
+```js
+export const standalone = {
+  supported: true,
+  visibleToAgent: true,
+  intent: '读取 Nacos 配置和远程开关',
+  guide: './references/standalone.md',
+};
+```
+
+仅供挂载的单元使用下列声明。
+
+```js
+export const standalone = { supported: false };
+```
+
+| 声明 | 注册与发布规则 |
+| --- | --- |
+| `supported: true` | `visibleToAgent` 必须是布尔值，`intent` 必须是非空文本，`guide` 是相对单元目录的文件路径，解析后的文件须存在且位于单元内。项目可覆盖默认公开状态。 |
+| `supported: false` | 只允许 `supported` 字段。单元仍可挂载到任意合法作用域，项目尝试公开它时报告配置错误。 |
+| 缺少 `standalone`、对象或字段无效 | 安装器在写入前报错。加载项目装配时也会校验所选安装环境中登记的单元，错误指出单元名与字段。 |
+
+旧单元可以继续用 `skill.json.capability.standalone` 中的 `visibleToAgent` 和 `intent` 显式声明独立入口，此时已发布的 `SKILL.md` 就是指引。旧值 `visibleToAgent: false` 表示支持独立调用且默认关闭。代码中一旦导出 `standalone` 就按代码声明校验，旧值不能掩盖错误的导出。
+
+`workflow-run/capabilities.json` 通过 `standalone.visibleToAgent` 覆盖支持独立调用的单元，安装或升级时同步宿主入口。单独安装查询工具后，`workflow-run tools` 给出目标项目已公开单元的标识、用途、入口和 `guide` 路径，`workflow-run tools nacos-config` 才返回 Nacos 的指引正文。已安装 workflow 的宿主还可用 `resolve.mjs tools [单元名]` 查询同一目录。该策略管理本包发布的入口。终端文件访问、外部 MCP 和管理员诊断各自使用原有权限。
 
 装配函数通过 `loadCapability(id)` 取得所选安装环境中的模块，再放入核心、流程或节点的 `shared`。装配和 `uses` 只登记并校验名称。节点实际执行 `ctx.call` 时，运行器才记录子操作、调用方和本轮结果。直接 CLI 调用的结果可作为步骤材料，运行业务验收时可以要求显式调用产出的证据。
 

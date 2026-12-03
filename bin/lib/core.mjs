@@ -7,6 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { loadSkills, deriveMeta, withDependencies } from '../skills.mjs';
 export { docnexusRoot, docnexusWorkspace, docnexusInternal, docnexusBinPath as docnexusBin } from '../../workflow/scripts/docnexus-layout.mjs';
+export { MANIFEST, readManifest, findManifests } from '../../workflow/lib/project.mjs';
 
 export const TPL_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const PKG = JSON.parse(fs.readFileSync(path.join(TPL_DIR, 'package.json'), 'utf8'));
@@ -34,7 +35,6 @@ export const CODEGRAPH_PKG = process.env.CODEGRAPH_PKG || '@colbymchenry/codegra
 export const HOME = 'workflow-run';
 // 升级 DocNexus 的命令（在项目根执行；不用 cd / &&，PowerShell 5.1 也能直接运行）
 export const docnexusUpgradeCmd = () => `npm install --prefix ./.docnexus --save-exact ${DOCNEXUS_SPEC}`;
-export const MANIFEST = '.workflow-run.json'; // 安装清单，位于每个安装目录（单一来源时只有 .agents/skills 一份）
 
 // ---------------------------------------------------------------- 输出
 export const step = (m) => console.log(`==> ${m}`);
@@ -84,10 +84,6 @@ export function render(text, vars) {
 
 export const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 export const fileHash = (f) => sha256(fs.readFileSync(f));
-export function readManifest(base) {
-  const m = readJson(path.join(base, MANIFEST));
-  return m && typeof m === 'object' && m.skills && typeof m.skills === 'object' ? m : null;
-}
 
 // 删除 dir 及其上级的空目录，直到 stop（不含）
 export function removeEmptyDirs(dir, stop) {
@@ -111,13 +107,6 @@ export function timestamp() {
 }
 
 export const INSTALL_BASES = [CANON_DIR, ...Object.values(LINK_ENVS)];
-// 以最近一次显式安装为准；自动退回拷贝的清单不覆盖单一来源的模式与 skill 选择。
-export function findManifests(root) {
-  const found = INSTALL_BASES.map((rel) => ({ rel, base: path.join(root, rel), m: readManifest(path.join(root, rel)) })).filter((x) => x.m);
-  const primary = found.filter((x) => x.rel === CANON_DIR || x.m.mode === 'copy').reduce((latest, x) =>
-    !latest || (Date.parse(x.m.installedAt) || 0) > (Date.parse(latest.m.installedAt) || 0) ? x : latest, null);
-  return primary ? [primary, ...found.filter((x) => x !== primary)] : found;
-}
 export function cmpVersion(a, b) {
   const pa = String(a).split(/[.-]/).map((x) => parseInt(x, 10) || 0);
   const pb = String(b).split(/[.-]/).map((x) => parseInt(x, 10) || 0);

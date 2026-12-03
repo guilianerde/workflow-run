@@ -5,8 +5,7 @@
   "optional": [],
   "capability": {
     "module": "capability.mjs",
-    "statusKey": "nacos",
-    "standalone": { "visibleToAgent": true, "intent": "读取 Nacos 配置和远程开关" }
+    "statusKey": "nacos"
   },
   "userFiles": {
     "config.json": null

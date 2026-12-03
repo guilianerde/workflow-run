@@ -1,4 +1,4 @@
-// skill 元数据的唯一来源：每个 skill 目录下的 skill.json。
+// Skill 安装元数据来自各目录的 skill.json。能力入口在注册时从其代码模块读取。
 // 安装器（skill 列表、用户文件、改名清理）、--seed-templates（模板清单）和 resolve 脚本都从这里派生，
 // 新增 skill 或模板只需改对应的 skill.json。
 //
@@ -16,6 +16,8 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { capabilityRegistry } from '../workflow/lib/capability-units.mjs';
 
 export const SKILL_META = 'skill.json';
 export const TEMPLATE_CATEGORY = 'doc-template';
@@ -31,32 +33,15 @@ export function loadSkills(tplDir) {
     if (!d.isDirectory() || !fs.existsSync(f)) continue;
     const m = JSON.parse(fs.readFileSync(f, 'utf8'));
     if (m.name !== d.name) throw new Error(`${d.name}/${SKILL_META} 的 name（${m.name}）与目录名不一致`);
-    if (m.capability && (m.capability.module !== 'capability.mjs' || !fs.existsSync(path.join(tplDir, d.name, m.capability.module)) ||
-        typeof m.capability.standalone?.visibleToAgent !== 'boolean' || !m.capability.standalone.intent?.trim())) {
-      throw new Error(`${d.name}/${SKILL_META} 的能力单元声明无效`);
-    }
     skills.push({ order: 999, requires: [], optional: [], shared: [], userFiles: {}, templates: [], docnexus: null, ...m });
   }
   return skills.sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
 }
 
 // 项目仅覆盖独立入口可见性。共享名称和作用域始终由 ESM 装配声明。
-export function standaloneVisibility(root, skills) {
-  const visible = new Map(skills.filter(s => s.capability).map(s => [s.name, s.capability.standalone.visibleToAgent]));
-  const file = path.join(root, 'workflow-run', 'capabilities.json');
-  if (!fs.existsSync(file)) return visible;
-  const data = JSON.parse(fs.readFileSync(file, 'utf8'));
-  const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
-  if (!object(data)) throw new Error(`${file} 需要能力单元名称与覆盖声明`);
-  for (const [id, declaration] of Object.entries(data)) {
-    if (!visible.has(id)) throw new Error(`${file} 未知能力单元 ${id}`);
-    if (!object(declaration) || Object.keys(declaration).length !== 1 || !object(declaration.standalone) ||
-        Object.keys(declaration.standalone).length !== 1 || typeof declaration.standalone.visibleToAgent !== 'boolean') {
-      throw new Error(`${file} 中 ${id} 需要布尔值 standalone.visibleToAgent`);
-    }
-    visible.set(id, declaration.standalone.visibleToAgent);
-  }
-  return visible;
+export async function standaloneVisibility(root, skills, base = fileURLToPath(new URL('..', import.meta.url))) {
+  const units = await capabilityRegistry(root, base, skills, { completeCatalog: true });
+  return new Map(Array.from(units, ([id, unit]) => [id, unit.visible]));
 }
 
 // 派生出安装器与 seed 使用的结构

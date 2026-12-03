@@ -16,6 +16,24 @@ const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); }
 const toPosix = (p) => p.split(path.sep).join('/');
 const relOf = (root, abs) => toPosix(path.relative(root, abs));
 
+export const MANIFEST = '.workflow-run.json';
+export function readManifest(base) {
+  const manifest = readJson(path.join(base, MANIFEST));
+  return manifest?.skills && typeof manifest.skills === 'object' ? manifest : null;
+}
+
+// 优先最近一次显式安装，各宿主自动退回的副本使用相同的选择规则。
+export function findManifests(root) {
+  const found = INSTALL_BASES.map(relative => {
+    const rel = path.normalize(relative);
+    const base = path.join(root, rel);
+    return { rel, base, m: readManifest(base) };
+  }).filter(item => item.m);
+  const primary = found.filter(item => item.rel === path.normalize(INSTALL_BASES[0]) || item.m.mode === 'copy').reduce((latest, item) =>
+    !latest || (Date.parse(item.m.installedAt) || 0) > (Date.parse(latest.m.installedAt) || 0) ? item : latest, null);
+  return primary ? [primary, ...found.filter(item => item !== primary)] : found;
+}
+
 // 本工具在项目里的唯一目录
 export const HOME = 'workflow-run';
 export const REQ_DIR = `${HOME}/docs/requirements`;

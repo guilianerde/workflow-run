@@ -1,5 +1,12 @@
 import { queryDatabase } from './scripts/query.mjs';
 
+export const standalone = {
+  supported: true,
+  visibleToAgent: true,
+  intent: '查数据库、表结构、索引和查询结果',
+  guide: './references/standalone.md',
+};
+
 const fields = ['conn', 'sql', 'limit', 'timeout', 'tables', 'indexes'];
 const request = { id: 'database-query', version: 1, validate(q) {
   if (!q || !Object.keys(q).every(k => fields.includes(k)) ||

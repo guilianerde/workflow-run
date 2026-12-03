@@ -33,6 +33,10 @@ async function reproduce(runner, inputs = {}) {
 
 test('Nacos 试验：独立安装和真实 CLI 查询，显式挂载后按 B2 条件调用、留证、失败重试', async t => {
   const p = project(t);
+  const publicTools = async (...args) => JSON.parse((await p.cli(['tools', ...args])).stdout);
+  assert.deepEqual(await publicTools(), []);
+  const resolver = path.join(repo, 'workflow/scripts/resolve.mjs');
+  assert.deepEqual(JSON.parse((await exec(process.execPath, [resolver, '--root', p.root, 'tools'])).stdout), []);
   const noDoc = { ...process.env, DOCNEXUS_PKG: p.onDisk('must-not-install'), npm_config_offline: 'true' };
   await p.install('nacos-config', noDoc);
   await p.cli(['upgrade'], noDoc);
@@ -50,11 +54,22 @@ test('Nacos 试验：独立安装和真实 CLI 查询，显式挂载后按 B2 �
   t.after(() => new Promise(resolve => server.close(resolve)));
   const config = { connections: { test: { server_addr: 'http://127.0.0.1:' + server.address().port, namespace: 'orders' } } };
   fs.writeFileSync(path.join(p.skills, 'nacos-config/config.json'), JSON.stringify(config));
-  const direct = await p.script('nacos-config/scripts/config.mjs', ['get', '--conn', 'test', '--data-id', 'flags.json', '--key', 'pay']);
+  const [listed] = await publicTools();
+  assert.equal(listed.id, 'nacos-config');
+  assert.equal(Object.hasOwn(listed, 'instructions'), false);
+  const details = await publicTools(listed.id);
+  assert.equal(details.instructions, fs.readFileSync(p.onDisk(listed.guide), 'utf8'));
+  const command = /node <skills>\/(\S+) get --conn/.exec(details.instructions);
+  assert.ok(command, '独立指引给出命名连接的查询入口');
+  const direct = await p.script(command[1], ['get', '--conn', 'test', '--data-id', 'flags.json', '--key', 'pay']);
   assert.deepEqual(direct.values, { 'pay.enabled': false, 'pay.token': '******' });
   await p.install('workflow', withLocalDocNexus());
   const directory = () => p.script('workflow/scripts/resolve.mjs', ['tools']);
-  assert.deepEqual((await directory()).map(t => t.id), ['nacos-config']);
+  const [tool] = await directory();
+  assert.equal(tool.id, 'nacos-config');
+  assert.match(fs.readFileSync(p.onDisk(tool.guide), 'utf8'), /config\.mjs get/);
+  assert.match(fs.readFileSync(p.onDisk(tool.entry), 'utf8'), /references\/standalone\.md/);
+  assert.deepEqual(await p.script('workflow/scripts/resolve.mjs', ['tools', tool.id]), details);
   await exec('git', ['init', '-q', '-b', 'main'], { cwd: p.root });
   await exec('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '--allow-empty', '-qm', 'baseline'], { cwd: p.root });
   const { loadRunner } = await import(pathToFileURL(path.join(p.skills, 'workflow/core/index.mjs')));
@@ -77,6 +92,7 @@ test('Nacos 试验：独立安装和真实 CLI 查询，显式挂载后按 B2 �
   fs.writeFileSync(policyFile, JSON.stringify({ 'nacos-config': { standalone: { visibleToAgent: false } } }));
   await p.install('nacos-config', noDoc);
   assert.deepEqual(await directory(), []);
+  await assert.rejects(() => publicTools('nacos-config'), /没有公开的独立工具 nacos-config/);
   assert.equal(fs.existsSync(path.join(p.skills, 'nacos-config/SKILL.md')), false);
   assert.doesNotMatch(fs.readFileSync(path.join(p.skills, 'workflow/SKILL.md'), 'utf8'), /nacos-config/);
   const status = await p.script('workflow/scripts/resolve.mjs', ['status']);
@@ -106,6 +122,14 @@ test('Nacos 试验：独立安装和真实 CLI 查询，显式挂载后按 B2 �
   await p.cli(['upgrade'], withLocalDocNexus());
   assert.deepEqual((await directory()).map(t => t.id), ['nacos-config']);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(p.skills, 'nacos-config/config.json'))), config);
+  // 切成仅供挂载的单元。即使磁盘还留着之前发布的 Skill，目录也应尊重代码声明。
+  const module = path.join(p.skills, 'nacos-config/capability.mjs');
+  fs.renameSync(module, path.join(p.skills, 'nacos-config/read.mjs'));
+  fs.writeFileSync(module, "export { default } from './read.mjs';\nexport const standalone = { supported: false };");
+  assert.deepEqual(await directory(), []);
+  const mounted = await reproduce(await loadRunner(p.root), { nacosFlag: q });
+  assert.equal(mounted.visits.at(-1).steps.nacosFlag.children[0].name, 'node.nacos');
+  assert.equal(mounted.pending.data.nacosFlag.source.sha256, direct.source.sha256);
 });
 
 test('完整流程在开工检查缺少的必需项，修复后重试；可选查询工具可以缺席', async t => {
@@ -212,6 +236,8 @@ test('可见性覆盖作用于所有已管理拷贝，子集安装可收起和�
   const p = project(t);
   const names = ['nacos-config', 'database-query', 'code-graph'];
   await p.cli(['--copy', '--envs', 'claude,qwen', '--skills', names.join(','), '--yes', '--skip-db']);
+  const listed = () => p.cli(['tools']).then(result => JSON.parse(result.stdout).map(tool => tool.id));
+  assert.deepEqual(await listed(), [...names].sort());
   const policy = p.onDisk('workflow-run/capabilities.json');
   fs.mkdirSync(path.dirname(policy), { recursive: true });
   const bases = ['.claude/skills', '.qwen/skills'];
@@ -223,6 +249,7 @@ test('可见性覆盖作用于所有已管理拷贝，子集安装可收起和�
   assert.ok(fs.existsSync(file(bases[0], 'nacos-config', 'SKILL.md')));
   fs.writeFileSync(policy, JSON.stringify(Object.fromEntries(names.map(id => [id, { standalone: { visibleToAgent: false } }]))));
   await p.cli(['--copy', '--envs', 'claude', '--skills', 'code-graph', '--yes']);
+  assert.deepEqual(await listed(), []);
   for (const base of bases) for (const id of names) {
     assert.ok(!fs.existsSync(file(base, id, 'SKILL.md')));
     assert.ok(fs.existsSync(file(base, id, 'capability.mjs')));
@@ -232,5 +259,6 @@ test('可见性覆盖作用于所有已管理拷贝，子集安装可收起和�
   assert.ok(fs.readdirSync(backups).some(stamp => fs.readFileSync(path.join(backups, stamp, bases[1], 'nacos-config/SKILL.md'), 'utf8').includes('自定义说明')));
   fs.writeFileSync(policy, '{}');
   await p.cli(['upgrade']);
+  assert.deepEqual(await listed(), [...names].sort());
   for (const base of bases) for (const id of names) assert.ok(fs.existsSync(file(base, id, 'SKILL.md')));
 });

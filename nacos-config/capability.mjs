@@ -1,5 +1,12 @@
 import { readConfiguration } from './scripts/config.mjs';
 
+export const standalone = {
+  supported: true,
+  visibleToAgent: true,
+  intent: '读取 Nacos 配置和远程开关',
+  guide: './references/standalone.md',
+};
+
 const text = value => typeof value === 'string' && value.trim().length > 0;
 const fields = ['conn', 'files', 'profile', 'dataId', 'key', 'group', 'namespace', 'format', 'apiVersion', 'timeout'];
 const request = { id: 'nacos-query', version: 1, validate(value) {
