@@ -71,7 +71,7 @@ lib 不依赖 scripts；纯模型不依赖 I/O。读侧不调用 reindex 或推�
 
 `lib/capabilities.mjs` 集中探测接入，`resolve.mjs status` 输出本轮能力快照（ready / blockers、通道、模板解析结果），`references/capabilities.md` 定义依赖 workflow 的 Skill 共用的失败处理。CodeGraph 的库探测通过其 status 命令交给能力适配器，lib 不导入 Skill 执行脚本。新会话或环境变化时刷新，不持久化个人能力状态到需求元信息。
 
-默认完整流程需要 DocNexus，安装器缺失即接入，安装失败不报告完成；已有组件默认复用，`--with-docnexus` 强制更新。模板只从知识库读取，包内模板仅用于导入。知识查询失败不作为空结果继续。CodeGraph、wiki、数据库仍按共享规则选择增强通道；必需目标、需求绑定和语句拦截按各自语义处理。
+默认完整流程需要 DocNexus，安装器缺失即接入，安装失败不报告完成；复用已登记的项目库，`--with-docnexus` 刷新项目接入。模板只从知识库读取，包内模板仅用于导入。知识查询失败不作为空结果继续。CodeGraph、wiki、数据库仍按共享规则选择增强通道；必需目标、需求绑定和语句拦截按各自语义处理。
 
 nacos-config 独立按需读取。流程启动快照记录本地 Nacos 查询入口是否已安装。`inspect` 仅列本地 application / bootstrap 候选与命名连接；`get` 才验证远端网络、鉴权和指定配置。项目画像 `config_center: nacos` 只说明项目使用的配置中心，不代表已有 Nacos 连接、鉴权通过或运行时配置已核实。
 
@@ -83,7 +83,7 @@ nacos-config 独立按需读取。流程启动快照记录本地 Nacos 查询入
 |---|---|
 | 代理技能目录 | SKILL.md、references、执行脚本和安装清单；连接配置按规则忽略 |
 | workflow/profile.json / profile.local.json | 团队项目事实 / 本机环境与覆盖项，均不放凭据；后者不提交 |
-| .docnexus/ | DocNexus 项目配置、npm 清单、依赖、skills、草稿与索引；内部文件按其 gitignore 管理 |
+| .docnexus.json | 全局 DocNexus 的项目 ID；草稿和索引在 workflow-run/docnexus/.docnexus/。旧本地模式使用业务根的 .docnexus/ |
 | .codegraph/ | 本机代码图谱索引，不提交 |
 | workflow-run/docs/requirements/&lt;需求&gt;/&lt;项目&gt;/ | 正式 Markdown 与需求 meta.json（绑定、产物索引、runs、可恢复收尾待办） |
 | workflow-run/docnexus/ | 团队知识与生效模板；技术 / 上线方案模板首次按用户样例创建 |

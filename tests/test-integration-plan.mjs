@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { hash } from '../workflow/lib/code-snapshot.mjs';
-import { withLocalDocNexus } from './helpers/docnexus-pkg.mjs';
+import { withLocalDocNexus, withGlobalDocNexus } from './helpers/docnexus-pkg.mjs';
 
 const cli = fileURLToPath(new URL('../bin/workflow-run.mjs', import.meta.url));
 const templatePath = 'workflow-run/docnexus/library/templates/dev/integration-plan-template.md';
@@ -18,10 +18,10 @@ const impact = { basis: '已核对订单页面和履约订阅方', changes: [
 const changes = impact.changes.map((c, i) => ({ ...c, id: 'C' + (i + 1) }));
 const current = state => state.visits.at(-1);
 
-function project(t, check = [process.execPath, '--version']) {
+function project(t, check = [process.execPath, '--version'], docnexusEnv = withLocalDocNexus()) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'feature-integration-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const env = { ...withLocalDocNexus(), WORKFLOW_RUN_ADMIN: '1' };
+  const env = { ...docnexusEnv, WORKFLOW_RUN_ADMIN: '1' };
   const run = (script, args, input) => execFileSync(process.execPath, [script, ...args], { cwd: root, env, encoding: 'utf8', input });
   execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: root });
   execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.test', 'commit', '-qm', 'baseline', '--allow-empty'], { cwd: root });
@@ -29,7 +29,7 @@ function project(t, check = [process.execPath, '--version']) {
   const scripts = path.join(root, '.agents/skills/workflow/scripts');
   const flow = (args, input) => JSON.parse(run(path.join(scripts, 'flow.mjs'), args, JSON.stringify(input)));
   const answer = (state, value) => flow(['reply', '--id', state.id, '--request', state.pending.id, '--input', '-'], value);
-  let s = flow(['start', '--workflow', 'feature', '--input', '-'], { source: { text: '展示退款中状态' }, check });
+  let s = flow(['start', '--workflow', 'feature', '--input', '-'], { source: { text: '展示退款中状态', ...(docnexusEnv.DOCNEXUS_HOME && { knowledgeQuery: '团队联调约定' }) }, check });
   s = answer(s, { points: ['识别退款中'], criteria: ['退款中可见'], questions: [] });
   s = answer(s, { blockers: [], notes: [] });
   s = answer(s, { remaining: 0, checked: ['退款'], sources: ['订单需求'] });
@@ -43,7 +43,8 @@ function project(t, check = [process.execPath, '--version']) {
 }
 
 test('安装版 /dev 的 F4A 在原轮恢复，使用 DocNexus 团队模板并只交付所选对接方', t => {
-  const { root, state, flow, answer, template } = project(t);
+  const { root, state, flow, answer, template } = project(t, undefined, withGlobalDocNexus(t));
+  assert.ok(fs.existsSync(path.join(root, '.docnexus.json')));
   const visit = current(state).id;
   const file = path.join(root, templatePath);
   const seed = fs.readFileSync(file, 'utf8');

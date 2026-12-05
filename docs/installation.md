@@ -4,9 +4,10 @@
 
 ## 快速开始
 
-需要 **Node.js >= 22.13** 与 npm。完整工作流会自动接入 DocNexus。只用 npx 安装，在项目根执行（以当前目录为项目根；Windows 要在管理员终端里运行）。推荐全量安装：
+需要 **Node.js >= 22.13**、npm 和 Git。完整工作流在本机安装一次 DocNexus 1.x，然后在业务 Git 项目根执行（以当前目录为项目根；Windows 要在管理员终端里运行）。推荐全量安装：
 
 ```
+npm install -g @rowansenne/docnexus@1
 npx @rowansenne/workflow-run@latest --with-codegraph
 ```
 
@@ -32,7 +33,7 @@ npx @rowansenne/workflow-run@latest --envs all --skip-db --yes --copy
 npx @rowansenne/workflow-run@latest --envs claude --skip-db --yes
 ```
 
-`--with-docnexus` 表示强制更新 DocNexus，安装完整工作流时缺失即安装，已有则复用。纯查询工具默认跳过 DocNexus。未跳过数据库配置且本机没有已有连接时，`--yes` 会报错，应改用交互安装或加 `--skip-db`。
+`--with-docnexus` 用于刷新项目绑定对应的入口和缺失模板。全局 CLI 通过 npm 单独安装或升级，知识固定在 `workflow-run/docnexus/`。纯查询工具默认跳过 DocNexus。未跳过数据库配置且本机没有已有连接时，`--yes` 会报错，应改用交互安装或加 `--skip-db`。
 
 ### 单独安装查询能力和切换独立入口
 
@@ -81,7 +82,7 @@ npx @rowansenne/workflow-run --envs codex --skills nacos-config,database-query,c
 常用附加参数：
 
 ```bash
-# 更新 DocNexus 依赖；旧布局清理行为先看外部能力集成文档
+# 刷新项目 DocNexus 入口并补齐模板
 npx @rowansenne/workflow-run@latest upgrade --with-docnexus
 
 # 更新未定制的旧默认模板；定制模板仅查看差异后手动合并
@@ -97,7 +98,7 @@ npx @rowansenne/workflow-run@latest --help
 npx @rowansenne/workflow-run@latest --version
 ```
 
-升级 DocNexus 的旧布局清理说明见[外部能力集成](integrations.md#破坏性更新旧布局强制清理)。
+旧项目可继续使用原有 format 7 绑定，切换方式见[迁移说明](docnexus-integration-plan.md)。
 
 ## 安装路径与启用方式
 
@@ -182,7 +183,7 @@ npx @rowansenne/workflow-run@latest doctor --offline
 | ----------------------- | --------------------------------------------------------------------- |
 | `--envs`      | 环境列表，逗号分隔：`codex,claude,doubao,qwen,workbuddy`；`all` = 全部                       |
 | `--skip-db` | 跳过数据库连接配置（database-query 不生成 config.json）                             |
-| `--with-docnexus` | 显式安装或更新 DocNexus；完整工作流默认缺失即安装、已有则复用（需 Node >= 22.13 与 npm） |
+| `--with-docnexus` | 显式接入固定知识库并刷新入口与模板；完整工作流默认执行 |
 | `--with-codegraph` | 可选：接入 [CodeGraph](https://github.com/colbymchenry/codegraph) 代码图谱，见 [CodeGraph 集成](integrations.md) |
 | `--copy`      | 不建软链接，各环境独立拷贝一份完整 skills                                  |
 | `--skills <列表>` | 只装这些 skill（逗号分隔），自动带上 `requires` 依赖；之后可以再用 `--skills` 补装，已装的保留；`upgrade` 只升级装过的。不含 database-query 时不询问数据库 |

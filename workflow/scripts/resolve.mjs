@@ -20,7 +20,8 @@ import { fileURLToPath } from 'node:url';
 import { inferProfile } from './infer-profile.mjs';
 import { layout, TEMPLATES_DIR, detectEnv, SHELL_NOTES, readEnv, expandPath, readToolchain, checkToolchain, readProfile } from '../lib/project.mjs';
 export { detectEnv, SHELL_NOTES, readEnv, expandPath, readToolchain, checkToolchain, readProfile } from '../lib/project.mjs';
-import { capabilities, DOCNEXUS_HINT, docnexusWorkspace, docnexusConnected } from '../lib/capabilities.mjs';
+import { capabilities } from '../lib/capabilities.mjs';
+import { docnexusWorkspace, inspectDocNexus } from '../lib/docnexus.mjs';
 import { installedSkillMetas, publishedTools } from '../lib/capability-units.mjs';
 export { docnexusRoot, docnexusWorkspace, docnexusConnected, docnexusBin, codegraphStatus } from '../lib/capabilities.mjs';
 
@@ -33,7 +34,7 @@ export const skillMeta = (name) => skillMetas().find((m) => m.name === name);
 
 export const standaloneTools = (root, id) => publishedTools(root, { id, activeBase: SKILLS_DIR });
 
-export function resolveTemplate(root, skill, id) {
+export function resolveTemplate(root, skill, id, state = inspectDocNexus(root)) {
   const meta = skillMeta(skill);
   if (!meta) return { ok: false, error: 'unknown', message: `skill「${skill}」没有安装（${rel(root, SKILLS_DIR)} 下找不到 ${skill}/skill.json）；重跑安装并在 --skills 里带上它` };
   const t = meta.templates.find((x) => x.id === id);
@@ -45,8 +46,8 @@ export function resolveTemplate(root, skill, id) {
   const CREATE = '按 <skills>/workflow/references/templates.md「创建模板」处理：请用户给一份团队现有的同类文档作样例（本地 md 或 wiki pageId / URL），用 workflow/scripts/make-template.mjs 抽骨架，和用户确认后保存到 expected';
   // workflow-run/templates/ 下的项目模板已不再生效（定制模板只放 DocNexus，便于共享），留着的只用来提示导入
   const stale = fs.existsSync(project) ? rel(root, project) : null;
-  const res = { skill, id, docnexus: docnexusConnected(root), stale_project_file: stale };
-  if (!res.docnexus) return { ok: false, ...res, error: 'missing', need_docnexus: true, expected: rel(root, lib), hint: DOCNEXUS_HINT };
+  const res = { skill, id, docnexus: state.ok, stale_project_file: stale };
+  if (!res.docnexus) return { ok: false, ...res, error: 'missing', need_docnexus: true, expected: rel(root, lib), hint: state.how };
   if (fs.existsSync(lib)) return { ok: true, ...res, source: 'docnexus', path: rel(root, lib) };
   return {
     ok: false, ...res, error: 'missing', expected: rel(root, lib),
@@ -92,7 +93,7 @@ export async function status(root) {
   const standalone = await standaloneTools(root);
   const published = new Set(standalone.map(tool => tool.id));
   for (const m of metas) if (m.capability && !published.has(m.name)) delete caps[m.capability.statusKey];
-  const templates = metas.flatMap((m) => m.templates.map((t) => resolveTemplate(root, m.name, t.id)));
+  const templates = metas.flatMap((m) => m.templates.map((t) => resolveTemplate(root, m.name, t.id, caps.docnexus)));
   return {
     ...caps,
     // 已安装的 skill（--skills 子集安装时只有一部分），路由前据此判断目标 skill 是否可用

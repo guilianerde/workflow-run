@@ -27,7 +27,7 @@ import { setupCodeGraph } from './lib/codegraph.mjs';
 import { uninstall } from './lib/uninstall.mjs';
 import { writeArtifactContext } from './lib/artifact-context.mjs';
 import { commandRecords, installProjectCommands } from './lib/project-commands.mjs';
-import { checkNodeForDocNexus, setupDocNexus, refreshDocNexusLinks, cleanupLegacyDocNexus, templateRecords, saveTemplateRecords, reportTemplateStatus, installedSkills, docnexusConnected, printTemplateDiffs } from './lib/docnexus.mjs';
+import { checkNodeForDocNexus, setupDocNexus, refreshDocNexusLinks, templateRecords, saveTemplateRecords, reportTemplateStatus, installedSkills, printTemplateDiffs } from './lib/docnexus.mjs';
 import { upgradeOptions, doctor } from './lib/doctor.mjs';
 import { docsRepo } from './lib/docsrepo.mjs';
 import { findLegacy, legacyMessage } from './lib/legacy.mjs';
@@ -42,7 +42,7 @@ const HELP = `用法: workflow-run [命令] [选项]
   tools [单元名]       列出本项目公开的独立工具，指定单元时返回调用指引
   init（默认）         安装或重装 skills
   upgrade              按安装清单里的环境与模式非交互升级到当前版本（保留数据库配置等用户配置；skills 文件一律更新为新版，手改过的先备份到 workflow-run/tmp/upgrade-backup/）；
-                       加 --with-docnexus 时把 DocNexus 包也升到最新版（@latest），刷新 skill 链接与 CLAUDE.md / AGENTS.md 段落，并导入新增的文档模板（只新增，不覆盖已有模板）；不加则复用已安装的 DocNexus；缺失时自动安装，并导入新增模板
+                       完整工作流复用已有 DocNexus 绑定，刷新宿主入口，补入缺失模板。全局 CLI 由 npm 管理。
   doctor               自检：版本、手改 / 缺失文件、软链接、项目画像、DocNexus 模板、数据库连通性、.gitignore
   uninstall            按安装清单卸载本项目装的 skills 与链接（用户配置备份到 workflow-run/tmp/uninstall-backup/）
   seed-templates       只把自带的文档模板导入 DocNexus（workflow-run/docnexus/library/templates/，已有的不覆盖）
@@ -56,7 +56,7 @@ init 选项：
   --envs <列表>        环境，逗号分隔：codex,claude,doubao,qwen,workbuddy；all = 全部（不传则交互选择）
   --skip-db            跳过数据库连接配置
   --yes                非交互：使用已有数据库配置；都没有且未 --skip-db 时报错退出
-  --with-docnexus      显式安装或更新 DocNexus（工作流安装时自动接入；独立查询工具默认跳过）
+  --with-docnexus      显式接入项目知识库 workflow-run/docnexus/ 并补齐模板（完整工作流默认接入，独立查询和 devQ 按需）
   --with-codegraph     同时接入 CodeGraph 代码图谱：没有 codegraph 命令时 npm 全局安装，为 claude / codex 写项目级 MCP 配置，并建本项目索引（.codegraph/）
   --copy               不用软链接，各环境独立拷贝
   --skills <列表>      只装这些 skill（逗号分隔），自动带上 skill.json 里 requires 声明的依赖；缺省为全部
@@ -239,7 +239,7 @@ async function main() {
     db = await getDb(o);
   }
 
-  if (needsDocNexus) cleanupLegacyDocNexus(o.root);
+  const docnexus = needsDocNexus ? setupDocNexus(o.root) : null;
 
   // 安装目标：单一来源模式下 .agents/skills 只装一次，其余环境建链接；--copy 时各环境各装一份
   const targets = [];
@@ -269,14 +269,12 @@ async function main() {
 
   updateGitignore(o.root, o.withCodeGraph);
   if (workflowSelected && !runtimeOnly) {
-    setupHome(o.root);
+    setupHome(o.root, docnexus?.git_mode === 'standalone');
     recordEnv(o.root);
   }
   if (workflowSelected) writeArtifactContext(o.root, sel);
   if (needsDocNexus) {
-    if (o.withDocNexus || !docnexusConnected(o.root)) {
-      if (setupDocNexus(o.root, sel) !== 'ok') fail('必装组件 DocNexus 接入失败，安装未完成。修复上方错误后重新运行安装命令。');
-    } else refreshDocNexusLinks(o.root, sel);
+    refreshDocNexusLinks(o.root, sel, docnexus);
     step('导入文档模板到 DocNexus（只新增，已有模板不动）');
     try {
       const r = seedTemplates(o.root, TPL_DIR, { ok, warn, version: PKG.version, skills: installedSkills(o.root), quietSkip: true });

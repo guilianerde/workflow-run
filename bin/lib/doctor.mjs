@@ -40,7 +40,7 @@ export function doctor(root, offline) {
   const workflowBase = baseFor('workflow');
   const fullWorkflow = found.some(({ m }) => m.skills.workflow && !m.skills.workflow.runtimeOnly);
   if (fullWorkflow) {
-    for (const dir of legacyDocNexusPaths(root)) bad(`发现旧版 DocNexus：${toPosix(path.relative(root, dir))}/；运行 npx @rowansenne/workflow-run upgrade --with-docnexus 强制清理并重新接入`);
+    for (const dir of legacyDocNexusPaths(root)) bad(`发现旧版 DocNexus：${toPosix(path.relative(root, dir))}/；请备份知识和草稿，按 docs/docnexus-integration-plan.md 显式迁移`);
   }
   const m = found[0].m;
   const c = cmpVersion(m.version ?? '0', PKG.version);
@@ -109,7 +109,8 @@ export function doctor(root, offline) {
       // 运行环境在 .docnexus/，所有 Agent 都从业务项目根使用配置的知识输出。
       const linked = INSTALL_BASES.some((b) => lstat(path.join(root, b, 'docnexus-recall'))?.isSymbolicLink());
       const ctx = ['CLAUDE.md', 'AGENTS.md', 'QWEN.md'].some((f) => { try { return fs.readFileSync(path.join(root, f), 'utf8').includes('workflow-run:docnexus:start'); } catch { return false; } });
-      if (linked && ctx) ok(`DocNexus 运行环境 .docnexus/，知识输出 ${HOME}/docnexus/，已接入 Agent`);
+      const mode = st.docnexus.mode === 'global' ? `全局 CLI（${st.docnexus.project_id}，${st.docnexus.git_mode}）` : '运行环境 .docnexus/';
+      if (linked && ctx) ok(`DocNexus ${mode}，知识输出 ${HOME}/docnexus/，已接入 Agent`);
       else meh(`DocNexus 已配置 output_dir=${HOME}，但本项目${linked ? '' : '缺少 docnexus skill 链接'}${!linked && !ctx ? '、' : ''}${ctx ? '' : '缺少 Agent 上下文段落'}：运行 npx @rowansenne/workflow-run upgrade`);
     }
     // 产出目录：都在 workflow-run/
@@ -118,8 +119,7 @@ export function doctor(root, offline) {
     else ok(`产出目录 ${HOME}/：${mode}${st.artifacts?.project ? `，本项目的产物在 docs/requirements/<需求>/${st.artifacts.project}/` : ''}`);
     if (st.docnexus.ok) {
       if (!reportTemplateStatus(root, meh)) ok('DocNexus 已接入，文档模板齐全且与默认模板同步（或为团队定制版）');
-    } else if (fs.existsSync(path.join(root, '.docnexus', 'project.json'))) bad('DocNexus 配置或运行环境不完整：需要 format 7、output_dir=workflow-run 和 .docnexus/ 下的 CLI，运行 upgrade --with-docnexus 修复');
-    else bad('必装组件 DocNexus 缺失：运行 npx @rowansenne/workflow-run 修复，工作流不提供降级模式');
+    } else bad(st.docnexus.how ?? 'DocNexus 尚未接入，请检查项目绑定。');
     // workflow-run/templates/ 已不再生效：模板定制只放 DocNexus
     for (const f of st.docnexus.stale_project_templates ?? []) meh(st.docnexus.ok ? `${f} 已不再生效：确认已导入 DocNexus 知识库后删除` : `${f} 已不再生效（模板定制只放 DocNexus）：重跑 npx @rowansenne/workflow-run 并加 --with-docnexus 接入后导入知识库，再删除`);
     for (const t of st.templates_to_create ?? []) console.log(`    --  ${t.skill} 的模板 ${t.id} 还没有创建（不随 skills 提供）：第一次生成文档时会请你给一份样例文档来创建，保存到 ${t.expected}`);

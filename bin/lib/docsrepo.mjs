@@ -10,8 +10,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { HOME, step, ok, warn, toPosix, findManifests, docnexusBin } from './core.mjs';
+import { HOME, step, ok, warn, toPosix, findManifests } from './core.mjs';
 import { updateGitignore, excludeHomeTmp } from './install.mjs';
+import { inspectDocNexus } from '../../workflow/lib/docnexus.mjs';
 import { refreshDocNexusLinks } from './docnexus.mjs';
 import { layout, setConfig, artifactsConfig, suggestProject } from '../../workflow/scripts/requirement.mjs';
 
@@ -31,9 +32,7 @@ function show(root) {
 }
 
 // workflow-run/ 里已有内容：原地变成文档仓库。返回是否成功。
-function inPlace(root, home, url, project, installed) {
-  // 先定项目名，未配置时后续初始化以该名字写入 target profile。
-  if (project && installed) setConfig(root, { project });
+function inPlace(root, home, url, separateKnowledge) {
   const remote = git(root, ['ls-remote', '--symref', url]);
   if (remote.status !== 0) { warn(`连不上 ${url}（地址、权限或网络），没有改动`); return false; }
   const heads = remote.stdout.split('\n').filter((l) => /\trefs\/heads\//.test(l)).map((l) => l.split('\t')[1].replace('refs/heads/', ''));
@@ -47,6 +46,14 @@ function inPlace(root, home, url, project, installed) {
     return true;
   }
   if (git(home, ['fetch', '-q', 'origin']).status !== 0) { undo(); warn('git fetch 失败，没有改动'); return false; }
+  if (separateKnowledge) {
+    const tree = git(home, ['ls-tree', '--name-only', 'origin/' + def, '--', 'docnexus']);
+    if (tree.status !== 0 || tree.stdout.trim()) {
+      undo();
+      warn('文档仓库必须将 docnexus/ 留给本项目已登记的独立知识仓库，请核对远端分支和目录。');
+      return false;
+    }
+  }
   const co = git(home, ['checkout', '-q', '-b', def, '--track', `origin/${def}`]);
   if (co.status !== 0) {
     undo();
@@ -64,7 +71,19 @@ export function docsRepo(root, { url, project }) {
   if (!url && !project) return show(root);
   const installed = findManifests(root).length > 0;
 
-  if (fs.existsSync(path.join(home, '.git'))) {
+  const hasDocsGit = fs.existsSync(path.join(home, '.git'));
+  const knowledge = fs.existsSync(path.join(root, '.docnexus.json')) ? inspectDocNexus(root) : null;
+  if (url && !hasDocsGit && knowledge && !knowledge.ok) { warn(knowledge.how); return 1; }
+  const separateKnowledge = knowledge?.git_mode === 'standalone';
+  if (url && !hasDocsGit && knowledge?.git_mode === 'host') {
+    warn('当前 DocNexus 知识由业务 Git 跟踪。将 workflow-run/ 变为另一个 Git 仓库会使绑定失效。若需分开托管，请先按迁移说明将固定目录登记为独立知识仓库。');
+    return 1;
+  }
+  if (hasDocsGit) {
+    if (separateKnowledge && git(home, ['ls-files', '--', 'docnexus']).stdout.trim()) {
+      warn('文档仓库已跟踪 docnexus/，请先核对其与独立知识仓库的归属。');
+      return 1;
+    }
     const cur = git(home, ['remote', 'get-url', 'origin']).stdout.trim();
     if (url && cur && cur !== url) { warn(`${HOME}/ 已经是文档仓库（origin ${cur}），和给出的 ${url} 不同，没有改动。要换仓库请先自己挪走 ${HOME}/`); return 1; }
     ok(`${HOME}/ 已是文档仓库（origin ${cur || '无'}）`);
@@ -72,7 +91,7 @@ export function docsRepo(root, { url, project }) {
     if (!url) { warn(`${HOME}/ 还不是文档仓库，需要给出仓库地址：docs-repo <仓库地址>`); return 1; }
     const entries = fs.existsSync(home) ? fs.readdirSync(home).filter((e) => e !== 'tmp' && e !== '.DS_Store') : [];
     if (entries.length) {
-      if (!inPlace(root, home, url, project, installed)) return 1;
+      if (!inPlace(root, home, url, separateKnowledge)) return 1;
     } else {
       // tmp/ 是本机临时文件，克隆前挪开、克隆后放回
       const tmp = path.join(home, 'tmp');
@@ -88,7 +107,7 @@ export function docsRepo(root, { url, project }) {
   }
 
   updateGitignore(root);
-  excludeHomeTmp(root);
+  excludeHomeTmp(root, separateKnowledge);
   const tracked = git(root, ['ls-files', '--', HOME]).stdout.trim();
   if (tracked) warn(`代码仓库里还跟踪着 ${HOME}/ 下的文件，运行 git rm -r --cached ${HOME} 后提交，代码仓库就不再管它`);
 
@@ -102,8 +121,9 @@ export function docsRepo(root, { url, project }) {
 
   if (fs.existsSync(path.join(root, HOME, 'docnexus'))) {
     const envs = findManifests(root)[0]?.m.envs ?? [];
-    if (docnexusBin(root)) refreshDocNexusLinks(root, envs);
-    else warn(`文档仓库里有 DocNexus，本机还没装它的依赖：运行 npx @rowansenne/workflow-run upgrade --with-docnexus`);
+    const state = inspectDocNexus(root);
+    if (state.ok) refreshDocNexusLinks(root, envs, state);
+    else warn(state.how);
   }
   const L = layout(root);
   const todo = git(home, ['status', '--porcelain', '--untracked-files=normal']).stdout.split('\n').filter(Boolean).length;

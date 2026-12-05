@@ -19,72 +19,18 @@ node .agents/skills/nacos-config/scripts/config.mjs get --file src/main/resource
 
 ## DocNexus 文档库（完整工作流必需）
 
-接入支持 `--output-dir` 的 DocNexus format 7，在**业务项目根**执行安装和初始化：
+机器通过 npm 安装 DocNexus 1.x。业务项目把独立知识库固定在 `workflow-run/docnexus/`，项目绑定文件是 `.docnexus.json`。
 
-```bash
-npm install --prefix ./.docnexus --save-exact @rowansenne/docnexus
-./.docnexus/node_modules/.bin/docnexus init --output-dir workflow-run --agent none
+```sh
+npm install -g @rowansenne/docnexus@1
+npx @rowansenne/workflow-run --envs codex --yes --skip-db
 ```
 
-`workflow-run` 自动补齐 DocNexus 接入，并链接所选 Agent 的 skills、写入项目说明、导入文档模板。
+新项目默认将知识随业务 Git 提交。需要独立知识远端时，先用 `docnexus init --name <项目ID> --knowledge-dir workflow-run/docnexus --git-remote <地址> --agent none` 登记，再安装工作流。通过 `docnexus status` 核对 `project_id`、`git_mode` 和 `workspace_path`。宿主的项目入口、知识查询、模板导入和自检共用此绑定。
 
-### 运行环境与知识输出
+### 已有项目与迁移
 
-```text
-<业务项目>/
-├── .docnexus/                       # npm 运行环境与内部状态
-│   ├── package.json / package-lock.json
-│   ├── project.json                 # format_version=7，output_dir=workflow-run
-│   ├── node_modules/                # CLI 和依赖
-│   ├── skills/ / schemas/
-│   └── drafts/ / store/ / .runtime/
-└── workflow-run/
-    ├── docnexus/                    # 知识输出，内部不安装 npm
-    │   ├── CONCEPTS.md / concepts/
-    │   └── library/ / records/ / impacts/
-    ├── docs/requirements/           # 工作流产物
-    ├── other/                       # 普通聊天生成的辅助文件，按需创建
-    └── tmp/
-```
-
-所有 DocNexus 命令均从业务项目根运行，CLI 返回的路径直接用于读取和引用，不添加或删除前缀：
-
-```bash
-node .agents/skills/workflow/scripts/docnexus.mjs status
-node .agents/skills/workflow/scripts/docnexus.mjs view
-node .agents/skills/workflow/scripts/docnexus.mjs usage export > workflow-run/docnexus-usage.json
-```
-
-`status` 返回 `workspace_path`、`library_path`、`internal_directory`。知识输出固定为 `workflow-run/docnexus/`；草稿与辅助脚本位于 `.docnexus/`。模板保存在 `workflow-run/docnexus/library/templates/<skill>/`。
-
-| 环境 | DocNexus skill 入口 | 项目说明 |
-| --- | --- | --- |
-| claude | `.claude/skills/` → `.docnexus/skills/` | `CLAUDE.md` |
-| codex / doubao | `.agents/skills/` → `.docnexus/skills/` | `AGENTS.md` |
-| workbuddy | `.codebuddy/skills/` → `.docnexus/skills/` | `AGENTS.md` |
-| qwen | `.qwen/skills/` → `.docnexus/skills/` | `QWEN.md` |
-
-升级 / 重装刷新入口与说明，不改手写段落。知识写入仍走 DocNexus 的授权与 capture 流程。普通 `uninstall` 移除 Agent 入口和说明，保留 `.docnexus/` 运行环境与知识输出。
-
-`.docnexus/.gitignore` 由 DocNexus 维护，忽略运行依赖、索引、草稿和内置资源；`.docnexus/project.json`、npm 清单和锁文件应随代码提交。知识输出随 `workflow-run/` 提交；独立文档仓库模式下只在文档仓库提交知识，本项目仍保存自己的 `.docnexus/` 配置和运行环境。
-
-### 破坏性更新：旧布局强制清理
-
-本次不兼容旧 DocNexus，不迁移、不备份旧知识。`init` / `upgrade` 在安装前强制删除：
-
-- 旧版 `workflow-run/docnexus/`（含旧 `project.json`、npm / skills / store 等内部文件的布局）；
-- 嵌套的 `workflow-run/.docnexus/` 及 `workflow-run/tmp/duplicate-docnexus/` 旧备份；
-- 能识别的根目录旧 `docnexus/` 安装、旧 Agent 链接与不兼容的内部项目状态。
-
-新版知识输出不含这些旧内部文件，后续重装 / 升级会保留新版 `library/`、`records/` 等知识。工作流的需求文档、其他临时文件和普通同名业务目录保留。清理失败会停止；npm / init 失败返回非零。
-
-已安装项目重新接入：
-
-```bash
-npx @rowansenne/workflow-run upgrade --with-docnexus
-```
-
-新项目用 `npx @rowansenne/workflow-run`，自动安装必需的 DocNexus。默认从 npm 安装最新版（`@rowansenne/docnexus@latest`），接入和升级都取最新版；离线或本地验证可设 `DOCNEXUS_PKG=/path/to/package-or-source` 指定安装来源（此时不再追加 `@latest`），必须使用支持 format 7 和 `--output-dir` 的版本。
+已接入的 format 7 项目复用原有 CLI 和知识。`upgrade --with-docnexus` 刷新项目接入、补入缺失模板。全局包升级由 npm 管理。两份绑定冲突或旧知识目录需要整理时，安装器报告原因并保留文件。登记、备份、验证和回退见[绑定与迁移说明](docnexus-integration-plan.md)。
 
 ## CodeGraph 代码图谱与 code-graph skill（可选）
 

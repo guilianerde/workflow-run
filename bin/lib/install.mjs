@@ -68,6 +68,7 @@ export async function installSkills(base, db, ctx) {
   }
   const unlistedBefore = report.unlisted.length;
   const manifest = { installer: PKG.name, version: PKG.version, installedAt: new Date().toISOString(), envs: ctx.envs, mode: ctx.mode, skills: {}, templates: prev?.templates ?? {} };
+  if (prev?.docnexusLinks) manifest.docnexusLinks = prev.docnexusLinks;
   if (prev?.projectCommands) manifest.projectCommands = prev.projectCommands;
   for (const skill of selected) {
     const srcDir = path.join(TPL_DIR, skill);
@@ -252,7 +253,7 @@ export function linkSkills(root, envName, rel, skills = SKILLS) {
 
 // ---------------------------------------------------------------- 4. .gitignore 保护
 // workflow-run/ 是独立文档仓库时整个忽略（它自己提交）；否则只忽略其中的临时文件。
-// DocNexus 的运行依赖、检索库和草稿由项目根的 .docnexus/.gitignore 忽略。
+// DocNexus 管理其内部状态的 Git 忽略规则。
 export function updateGitignore(root, withCodeGraph = false) {
   const gi = path.join(root, '.gitignore');
   const rules = ['**/database-query/config.json', '**/nacos-config/config.json', '**/nacos-config/node_modules/', '**/wiki-config.json', '**/workflow/profile.local.json', homeIsRepo(root) ? `/${HOME}/` : `/${TMP_DIR}/`];
@@ -283,20 +284,23 @@ export function recordEnv(root) {
 }
 
 // workflow-run/ 是独立文档仓库时，tmp/（本机临时文件）不能进文档仓库：写进它的 .git/info/exclude（只在本机生效，不改仓库内容）
-export function excludeHomeTmp(root) {
+export function excludeHomeTmp(root, separateKnowledge = false) {
   if (!homeIsRepo(root)) return false;
   const f = path.join(root, HOME, '.git', 'info', 'exclude');
   const cur = fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '';
-  if (cur.split(/\r?\n/).some((l) => l.trim() === '/tmp/')) return false;
+  const trackedElsewhere = separateKnowledge ? ['/tmp/', '/docnexus/'] : ['/tmp/'];
+  const lines = cur.split(/\r?\n/).map(line => line.trim());
+  const missing = trackedElsewhere.filter(rule => !lines.includes(rule));
+  if (!missing.length) return false;
   fs.mkdirSync(path.dirname(f), { recursive: true });
-  fs.writeFileSync(f, `${cur}${cur && !cur.endsWith('\n') ? '\n' : ''}# workflow-run：本机临时文件\n/tmp/\n`);
-  ok(`${HOME}/tmp/ 已加入文档仓库的 .git/info/exclude（不会提交到文档仓库）`);
+  fs.appendFileSync(f, `${cur && !cur.endsWith('\n') ? '\n' : ''}# workflow-run\n${missing.join('\n')}\n`);
+  ok(`文档仓库 .git/info/exclude 已追加 ${missing.join(' ')}`);
   return true;
 }
 
-export function setupHome(root) {
+export function setupHome(root, separateKnowledge = false) {
   if (ensureIgnore(root)) ok(`.ignore 已加上 ${IGNORE_LINE}（需求产物不参与代码搜索）`);
-  excludeHomeTmp(root);
+  excludeHomeTmp(root, separateKnowledge);
   try {
     const L = layout(root);
     if (L.mode === 'repo' && !L.ok) warn(`${HOME}/ 是独立的文档仓库，还没配置本项目的项目名：${L.hint}`);

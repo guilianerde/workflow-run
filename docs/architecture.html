@@ -409,7 +409,7 @@
         <div><dt><code>workflow-run/runs/&lt;runId&gt;/artifacts/&lt;visitId&gt;/</code></dt><dd>图节点发布的需求、实施方案或交付 Markdown。文件名包含正文摘要，可把一次批准对应到具体版本。</dd></div>
         <div><dt><code>workflow-run/docs/requirements/&lt;需求&gt;/&lt;项目&gt;/</code></dt><dd>需求文档、历史检查点与 <code>meta.json</code>。<code>flow link</code> 将新运行登记在 <code>graph_runs</code>，历史运行继续使用 <code>runs</code>。文档视图与报告从需求工作区读数。</dd></div>
         <div><dt><code>workflow-run/docnexus/</code></dt><dd>项目知识和生效模板。模板位于 <code>library/templates/&lt;skill&gt;/&lt;文件名&gt;</code>。编辑草稿暂存在 <code>workflow-run/tmp/template-draft/</code>。</dd></div>
-        <div><dt><code>.agents/skills/</code> · <code>.docnexus/</code> · <code>.codegraph/</code></dt><dd>分别承载安装后的 Skill 与配置、DocNexus 工具环境和可选代码索引。数据库、Wiki 与 Nacos 的远端内容由各自适配器在查询时读取。</dd></div>
+        <div><dt><code>.agents/skills/</code> · <code>.docnexus.json</code> · <code>.codegraph/</code></dt><dd>分别承载安装后的 Skill 与配置、DocNexus 项目绑定和可选代码索引。数据库、Wiki 与 Nacos 的远端内容由各自适配器在查询时读取。</dd></div>
       </dl>
       <details class="protocol">
         <summary>安装分发、兼容接口与核对命令</summary>

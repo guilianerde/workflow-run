@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { inspectDocNexus, WORKSPACE } from './docnexus.mjs';
 import { updateMeta } from './meta-store.mjs';
 import { FILES, LABELS, parseFile, parseBranch, parseDocnexus, headerDate } from './artifact-model.mjs';
 import { HOME, REQ_DIR, TMP_DIR, dirName, profileDir, layout, setConfig } from './project.mjs';
@@ -165,9 +166,26 @@ export function linkGraphRun(root, state, name, branch = state.start.steps.prefl
 
 // ------------------------------------------------------------------ 文档仓库的提交提示
 // 当前需求（或给定目录）在文档仓库里未提交的改动；项目模式下产物随代码提交，不单独提示
+function registeredKnowledgeChanges(root) {
+  if (!fs.existsSync(path.join(root, '.docnexus.json'))) return null;
+  const state = inspectDocNexus(root);
+  if (!state.ok) return { knowledge_error: state.how };
+  const standalone = state.git_mode === 'standalone';
+  const dir = standalone ? path.join(root, WORKSPACE) : root;
+  const result = git(dir, ['-c', 'core.quotePath=false', 'status', '--porcelain', '--untracked-files=all', '--', standalone ? '.' : WORKSPACE]);
+  if (result.status !== 0) return { knowledge_error: result.stderr?.trim() || '无法检查知识库 Git 状态' };
+  const files = result.stdout.split('\n').filter(Boolean).map(l => l.slice(3));
+  return { knowledge_git_mode: state.git_mode, ...(files.length && {
+    knowledge_files: files,
+    knowledge_commands: standalone ? ['docnexus sync'] : ['git add -- ' + WORKSPACE, 'git commit -m "knowledge: <沉淀了什么>" -- ' + WORKSPACE],
+    ...(standalone && { knowledge_note: 'docnexus sync 会提交并推送知识仓库，请先取得推送授权。' }),
+  }) };
+}
+
 export function pending(root, branch, dirRel = null) {
   const L = layout(root);
-  if (L.mode === 'project') return { mode: 'project', commit_prompt: false, note: `产物在项目仓库的 ${HOME}/ 里，随代码一起提交` };
+  const registered = registeredKnowledgeChanges(root);
+  if (L.mode === 'project') return { ...registered, mode: 'project', commit_prompt: false, note: `产物在项目仓库的 ${HOME}/ 里，随代码一起提交` };
   if (!L.ok) return notReady(L);
   const abs = dirRel ? path.resolve(root, dirRel) : find(root, branch, L)?.abs;
   if (!abs) return { ok: false, mode: 'repo', error: '当前分支没有绑定需求' };
@@ -180,13 +198,14 @@ export function pending(root, branch, dirRel = null) {
   const kinds = [...new Set(files.map((f) => parseFile(path.basename(f))?.kind).filter(Boolean))].map((k) => LABELS[k]);
   const message = `docs(${meta.name ?? path.basename(path.dirname(abs))}): ${L.project}${kinds.length ? ` ${kinds.join('、')}` : ' 更新产物'}`;
   // DocNexus 也在这个文档仓库里（workflow-run/docnexus/）：知识库的改动单独列出，单独提交，提交信息写沉淀了什么
-  const kn = isDir(path.join(L.repo, 'docnexus', 'library'))
+  const kn = !registered && isDir(path.join(L.repo, 'docnexus', 'library'))
     ? git(L.repo, ['-c', 'core.quotePath=false', 'status', '--porcelain', '--untracked-files=all', '--', 'docnexus']).stdout.split('\n').filter(Boolean).map((l) => l.slice(3))
     : [];
   return {
     ok: true, mode: 'repo', repo: L.repo_rel, is_git: true, project: L.project, dir: relOf(root, abs), files, commit_prompt: L.commit_prompt,
     suggested_message: files.length ? message : null,
     commands: files.length ? [`git -C ${JSON.stringify(L.repo_rel)} add -- ${JSON.stringify(inRepo)}`, `git -C ${JSON.stringify(L.repo_rel)} commit -m ${JSON.stringify(message)}`] : [],
+    ...registered,
     ...(kn.length ? { knowledge_files: kn, knowledge_commands: [`git -C ${JSON.stringify(L.repo_rel)} add -- docnexus`, `git -C ${JSON.stringify(L.repo_rel)} commit -m "knowledge: <沉淀了什么>"`] } : {}),
   };
 }

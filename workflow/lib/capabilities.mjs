@@ -1,37 +1,15 @@
-// DocNexus format 7：项目根运行，内部状态在 .docnexus/，知识输出固定到 workflow-run/docnexus/。
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-export const DOCNEXUS_INTERNAL = '.docnexus';
-export const DOCNEXUS_OUTPUT = 'workflow-run';
-export const docnexusRoot = (root) => path.resolve(root);
-export const docnexusWorkspace = (root) => path.resolve(root, DOCNEXUS_OUTPUT, 'docnexus');
-export const docnexusInternal = (root) => path.resolve(root, DOCNEXUS_INTERNAL);
-
-export function docnexusConfigured(root) {
-  try {
-    const marker = JSON.parse(fs.readFileSync(path.join(docnexusInternal(root), 'project.json'), 'utf8'));
-    return marker.format_version === 7 && marker.output_dir === DOCNEXUS_OUTPUT;
-  } catch { return false; }
-}
-
-export function docnexusBinPath(root) {
-  const name = process.platform === 'win32' ? 'docnexus.cmd' : 'docnexus';
-  const bin = path.join(docnexusInternal(root), 'node_modules', '.bin', name);
-  return fs.existsSync(bin) ? bin : null;
-}
-
-export const docnexusConnected = (root) => docnexusConfigured(root) && docnexusBinPath(root) !== null;
+import { inspectDocNexus } from './docnexus.mjs';
+export { DOCNEXUS_INTERNAL, DOCNEXUS_OUTPUT, DOCNEXUS_HINT, docnexusRoot, docnexusWorkspace, docnexusInternal, docnexusConfigured, docnexusBinPath, docnexusConnected, docnexusBin } from './docnexus.mjs';
 
 // 集中探测接入状态；不连接远端服务、不创建索引、不输出凭据。
 
 const SKILLS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const readJson = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
-export const DOCNEXUS_HINT = 'DocNexus 是必装组件，运行 npx @rowansenne/workflow-run 修复接入后继续；不使用默认模板或跳过知识库。';
-export const docnexusBin = (root) => { const bin = docnexusBinPath(root); return bin ? path.relative(path.resolve(root), bin) : null; };
-
 export function codegraphStatus(root, skillsDir = SKILLS_DIR) {
   const indexed = fs.existsSync(path.join(root, '.codegraph'));
   const cli = spawnSync('codegraph', ['--version'], { cwd: root, encoding: 'utf8', shell: process.platform === 'win32', env: { ...process.env, DO_NOT_TRACK: '1' }, timeout: 30000 }).status === 0;
@@ -65,17 +43,14 @@ export function databaseStatus(skillsDir) {
 
 export function capabilities(root, skillsDir = SKILLS_DIR) {
   const wiki = readJson(path.join(skillsDir, 'md-to-wiki', 'wiki-config.json'));
-  const dn = docnexusConnected(root);
+  const dn = inspectDocNexus(root);
   const rest = wiki?.enabled === true && !!wiki?.wiki?.base_url;
   return {
-    ready: dn,
-    blockers: dn ? [] : [{ capability: 'docnexus', hint: DOCNEXUS_HINT }],
+    ready: dn.ok,
+    blockers: dn.ok ? [] : [{ capability: 'docnexus', hint: dn.how }],
     docnexus: {
-      ok: dn, required: true,
-      bin: dn ? `./${docnexusBin(root).split(path.sep).join('/')}` : null,
-      root: '.', internal: DOCNEXUS_INTERNAL, workspace: `${DOCNEXUS_OUTPUT}/docnexus`, output_dir: DOCNEXUS_OUTPUT,
+      ...dn, required: true,
       run: `node ${path.relative(root, path.join(skillsDir, 'workflow', 'scripts', 'docnexus.mjs')).split(path.sep).join('/')}`,
-      how: dn ? null : DOCNEXUS_HINT,
     },
     wiki: { ok: rest, channel: rest ? 'rest' : null, mcp: 'unknown', how: '配置 md-to-wiki/wiki-config.json，或由 agent 在开工时补充当前会话的 wiki MCP 通道；配置存在不代表鉴权和网络已验证' },
     codegraph: codegraphStatus(root, skillsDir),

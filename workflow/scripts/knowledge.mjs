@@ -13,32 +13,27 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { DOCNEXUS_HINT } from '../lib/capabilities.mjs';
-import { skillMeta, resolveCategory, docnexusConnected, docnexusBin, docnexusRoot } from './resolve.mjs';
-
-const IS_WIN = process.platform === 'win32';
-
-// 在业务项目根运行；CLI 返回的路径已包含 output-dir 前缀。
-const docnexus = (root, args) => spawnSync(path.resolve(root, docnexusBin(root)), args,
-  { cwd: docnexusRoot(root), encoding: 'utf8', shell: IS_WIN, maxBuffer: 256 * 1024 * 1024 });
-
-function runJson(root, args, what) {
-  const r = docnexus(root, args);
-  try { if (r.status === 0) return { ok: true, data: JSON.parse(r.stdout) }; } catch { /* 非 JSON 输出 */ }
-  return { ok: false, error: (r.stderr || r.stdout || `${what} 失败`).trim().slice(0, 500) };
-}
-
-function query(root, category) {
-  const r = runJson(root, ['document', 'query', '--all', '--category', category], 'document query');
-  return r.ok ? { ok: true, documents: r.data.documents ?? [] } : r;
-}
+import { commandError, inspectDocNexus, runDocNexus } from '../lib/docnexus.mjs';
+import { skillMeta, resolveCategory } from './resolve.mjs';
 
 export function knowledge(root, skill, { match = [], limit = 20, query: question = '', recallLimit = 5 } = {}) {
   const meta = skillMeta(skill);
   if (!meta) return { ok: false, error: 'unknown', message: `未安装 skill「${skill}」` };
-  if (!docnexusConnected(root)) return { ok: false, error: 'no_docnexus', message: DOCNEXUS_HINT };
+  const state = inspectDocNexus(root);
+  if (!state.ok) return { ok: false, error: 'no_docnexus', message: state.how };
+  const projectRoot = fs.realpathSync(root);
+  const runJson = args => {
+    const r = runDocNexus(root, args, { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 }, state);
+    try {
+      if (r.status === 0) return { ok: true, data: JSON.parse(r.stdout, (key, value) => {
+        if (key === 'library_path' && typeof value === 'string' && path.isAbsolute(value))
+          return path.relative(projectRoot, value).split(path.sep).join('/');
+        return value;
+      }) };
+    } catch { /* 无效结果按查询失败返回。 */ }
+    return { ok: false, error: commandError(r).slice(0, 500) };
+  };
   const terms = match.map((t) => t.toLowerCase()).filter(Boolean);
   const hit = (d) => !terms.length || terms.some((t) => [d.title, d.summary, d.file_path, ...(d.tags ?? [])].some((v) => String(v ?? '').toLowerCase().includes(t)));
   const seen = new Set();
@@ -47,15 +42,15 @@ export function knowledge(root, skill, { match = [], limit = 20, query: question
     const c = resolveCategory(root, from);
     if (!c.ok || seen.has(c.category)) continue; // 没装的 skill / 没声明分类的跳过
     seen.add(c.category);
-    const q = query(root, c.category);
+    const q = runJson(['document', 'query', '--all', '--category', c.category]);
     if (!q.ok) { categories.push({ category: c.category, from, ok: false, error: q.error }); continue; }
-    const docs = q.documents.filter(hit).sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)));
+    const docs = (q.data.documents ?? []).filter(hit).sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)));
     const entry = {
       category: c.category, from, ok: true, total: docs.length,
       documents: docs.slice(0, limit).map((d) => ({ id: d.id, title: d.title, summary: d.summary, path: d.library_path, file: d.library_path, updated_at: d.updated_at })),
     };
     if (question) {
-      const r = runJson(root, ['recall', question, '--limit', String(recallLimit), '--category', c.category], 'recall');
+      const r = runJson(['recall', question, '--limit', String(recallLimit), '--category', c.category]);
       entry.recall = r.ok ? r.data : { ok: false, error: r.error };
     }
     categories.push(entry);

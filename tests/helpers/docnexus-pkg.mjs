@@ -76,19 +76,43 @@ const fs = require('fs');
 const path = require('path');
 
 const args = process.argv.slice(2);
-const root = process.cwd();
-const DN = path.join(root, '.docnexus');
+const global = args[0] === '--project-root';
+const root = global ? fs.realpathSync(args.splice(0, 2)[1]) : process.cwd();
+if (global && args[0] === '--json') args.shift();
+const workspace = path.join(root, 'workflow-run', 'docnexus');
+const DN = path.join(global ? workspace : root, '.docnexus');
 const STORE = path.join(DN, 'store.json');
-const LIB = path.join(root, 'workflow-run', 'docnexus', 'library');
+const LIB = path.join(workspace, 'library');
 
 const read = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
 const write = (f, o) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(o, null, 2)); };
 const flag = (name) => { const i = args.indexOf(name); return i < 0 ? null : args[i + 1]; };
 const out = (o) => { process.stdout.write(JSON.stringify(o)); process.exit(0); };
-const rel = (p) => path.relative(root, p).split(path.sep).join('/');
+const rel = (p) => global ? p : path.relative(root, p).split(path.sep).join('/');
 
 const cmd = args[0];
 const sub = args[1];
+
+if (global) {
+  const binding = path.join(root, '.docnexus.json');
+  const registry = path.join(process.env.DOCNEXUS_HOME, 'projects.json');
+  const projects = read(registry, {});
+  if (cmd === 'init') {
+    if (flag('--knowledge-dir') !== 'workflow-run/docnexus' || !args.includes('--use-host-git') || flag('--agent') !== 'none') process.exit(2);
+    const id = path.basename(root);
+    write(binding, { format_version: 1, project_id: id });
+    write(registry, { ...projects, [id]: { workspace, mode: 'host' } });
+    fs.mkdirSync(LIB, { recursive: true });
+    out({ initialized: true });
+  }
+  const id = read(binding, {})?.project_id;
+  const registration = projects[id];
+  if (!registration) { process.stderr.write('project_not_initialized'); process.exit(1); }
+  if (cmd === 'status') out({ initialized: true, project_id: id, git_mode: registration.mode, project_root: root, workspace_path: registration.workspace,
+    library_path: path.join(registration.workspace, 'library'), internal_directory: path.join(registration.workspace, '.docnexus') });
+  if (cmd === 'skills' && sub === 'sync') out({ destination: path.join(__dirname, 'skills') });
+  if (cmd === 'recall') out({ query: sub, context_groups: [] });
+}
 
 if (cmd === 'init') {
   // 安装器随后会用 docnexusConfigured 校验 format_version 与 output_dir
@@ -150,7 +174,7 @@ if (cmd === 'document' && sub === 'add') {
 if (cmd === 'document' && sub === 'query') {
   const cat = flag('--category');
   const docs = store.documents.filter((d) => !cat || d.metadata?.category === cat)
-    .map((d) => ({ id: d.id, file_path: d.file_path, record_version: d.record_version, ...(d.metadata || {}) }));
+    .map((d) => ({ id: d.id, file_path: d.file_path, library_path: rel(path.join(LIB, d.file_path)), record_version: d.record_version, ...(d.metadata || {}) }));
   out({ documents: docs });
 }
 
@@ -210,6 +234,24 @@ export function useLocalDocNexus() {
 // 显式合并到某个 spawn 的 env（需要覆盖或不想污染 process.env 时用）。
 export function withLocalDocNexus(env = process.env) {
   return { ...env, ...localDocNexusEnv() };
+}
+
+// 独立的 PATH 和登记表，模拟 npm 全局安装的布局，保留带空格的命令路径。
+export function withGlobalDocNexus(t) {
+  const prefix = fs.mkdtempSync(path.join(os.tmpdir(), 'docnexus global-'));
+  t.after(() => fs.rmSync(prefix, { recursive: true, force: true }));
+  const dir = path.join(prefix, 'node_modules', '@rowansenne', 'docnexus');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ bin: { docnexus: 'cli.cjs' } }));
+  fs.writeFileSync(path.join(dir, 'cli.cjs'), STUB_CLI, { mode: 0o755 });
+  for (const name of ['docnexus', 'docnexus-recall']) {
+    const skill = path.join(dir, 'skills', name);
+    fs.mkdirSync(skill, { recursive: true });
+    fs.writeFileSync(path.join(skill, 'SKILL.md'), '# ' + name);
+  }
+  if (process.platform === 'win32') fs.writeFileSync(path.join(prefix, 'docnexus.cmd'), '@node "%~dp0/node_modules/@rowansenne/docnexus/cli.cjs" %*');
+  else fs.symlinkSync(path.join(dir, 'cli.cjs'), path.join(prefix, 'docnexus'));
+  return { ...process.env, DOCNEXUS_PKG: '', DOCNEXUS_HOME: path.join(prefix, 'registry'), PATH: prefix + path.delimiter + process.env.PATH };
 }
 
 // 安装现在一定会接入 DocNexus。需要自己控制接入状态的测试（例如验证「未接入时

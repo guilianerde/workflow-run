@@ -18,8 +18,8 @@
 | `workflow-run/docs/requirements/` | 需求产物；独立文档仓库模式下提交到文档仓库 |
 | `workflow-run/other/` | 普通聊天生成的报告、方案、草稿、导出等辅助文件（按需创建，可按主题分目录）；不进入需求索引、运行状态、需求统计与文档视图，按需提交 |
 | `workflow-run/feedback/` | 运行反馈，每人一个文件；独立文档仓库模式下提交到文档仓库 |
-| `.docnexus/project.json`、npm 清单与锁文件 | DocNexus 项目配置与运行依赖版本，随代码提交 |
-| `workflow-run/docnexus/` | DocNexus 知识输出与定制的文档模板。独立文档仓库模式下提交到文档仓库 |
+| `.docnexus.json` | 全局 DocNexus 项目 ID，随业务代码提交。本地 format 7 项目提交 `.docnexus/project.json` 和本地 npm 清单、锁文件 |
+| `workflow-run/docnexus/` | DocNexus 知识输出与定制的文档模板。全局模式按 `git_mode` 随业务 Git 或由独立知识仓库提交；本地 format 7 可随文档仓库提交 |
 | `.ignore` | 让代码搜索跳过需求目录（不影响 git） |
 | `.gitignore`、`CLAUDE.md` / `AGENTS.md` / `QWEN.md` | 安装器追加的忽略规则、文件落盘约定、DocNexus 说明段落 |
 
@@ -93,6 +93,8 @@ workflow-run/docs/requirements/<需求名>/<项目名>/
 
 **独立文档仓库（可选）**：不想让产物进代码仓库、或一个需求横跨多个服务时，装好 skills 后在项目根运行一条命令：
 
+全局 DocNexus 使用独立知识远端时，先在固定位置登记知识库，再接入团队文档仓库。使用业务 Git 跟踪知识的项目需先选择迁移方式。[绑定与迁移](docnexus-integration-plan.md)
+
 ```bash
 npx @rowansenne/workflow-run docs-repo <团队文档仓库地址> [--project <项目名>]
 ```
@@ -100,9 +102,9 @@ npx @rowansenne/workflow-run docs-repo <团队文档仓库地址> [--project <�
 它会：
 - `workflow-run/` 里没有内容（或只有 `tmp/`）时，把文档仓库克隆到这里（`tmp/` 先挪开再放回）；
 - 已有随项目提交的产物、DocNexus 时，原地 `git init` 并接上远端，文件不用挪。新版不再自动迁移旧结构；用户区里的历史目录保持原样。远端是空仓库时，本地内容就是文档仓库的第一批内容；远端已有内容时检出远端，本地文件和远端同路径冲突（多半是两边都有 DocNexus 知识库）就退回原状并列出冲突的文件，不合并；代码仓库还跟踪着 `workflow-run/` 时提示 `git rm -r --cached workflow-run`；
-- 然后代码仓库的 `.gitignore` 加 `/workflow-run/`，文档仓库的 `.git/info/exclude` 加 `/tmp/`；把项目名写进 `workflow/profile.json`（默认沿用已配置的，其次 git 远端仓库名；`profile.json` 随代码提交，记得提交它）；文档仓库里有 DocNexus 时接上本项目的链接和段落，本机还没装它的依赖时提示运行 `upgrade --with-docnexus`。不带地址运行显示当前状态；只改项目名：`docs-repo --project <项目名>`。
+- 然后代码仓库的 `.gitignore` 加 `/workflow-run/`，文档仓库的 `.git/info/exclude` 加 `/tmp/`；把项目名写进 `workflow/profile.json`（默认沿用已配置的，其次 git 远端仓库名）；已绑定知识库时刷新所选宿主的项目入口。不带地址运行显示当前状态；只改项目名：`docs-repo --project <项目名>`。
 
-`workflow-run/` 自己是 git 仓库就是这个模式：目录结构不变，各服务在同一个需求目录下各占一个子目录，DocNexus 知识库也在这个仓库里各服务共用。项目名写在 `workflow/profile.json` 的 `artifacts.project`，只配一次（`docs-repo` 会配好；没配时 skill 会问你一次）。文档里引用产物写成「文档仓库名:路径」，各服务、各人的克隆里都一样。
+`workflow-run/` 自己是 git 仓库就是这个模式：目录结构不变，各服务在同一个需求目录下各占一个子目录，知识按选定的 DocNexus Git 模式跟踪。项目名写在 `workflow/profile.json` 的 `artifacts.project`，只配一次（`docs-repo` 会配好；没配时 skill 会问你一次）。文档里引用产物写成「文档仓库名:路径」，各服务、各人的克隆里都一样。
 
 * 写完产物后 skill 会列出文档仓库里没提交的文件和建议的提交信息，你确认后才提交，推送另外问。不想被提示：`requirement.mjs config --commit-prompt off --local`（写在个人的 `workflow/profile.local.json`，已加入 `.gitignore`，不影响团队）。
 * 其他服务的需求要先在 `workflow-run/` 里拉下来（`git -C workflow-run pull`），绑定时才看得到。
@@ -119,7 +121,7 @@ npx @rowansenne/workflow-run docs-repo <团队文档仓库地址> [--project <�
 
 规则：
 
-* 本工具的产出都在 `workflow-run/`：`docs/requirements/`（需求产物）、`docnexus/`（DocNexus 工作区，含定制的文档模板）是**持久产物**，随代码提交或在独立文档仓库里提交，团队共享。
+* 本工具的产出都在 `workflow-run/`：`docs/requirements/`（需求产物）、`docnexus/`（DocNexus 工作区，含定制的文档模板）是**持久产物**，按各自的 Git 归属提交，供团队共享。
 * `workflow-run/tmp/` 是**临时产物**目录，安装时自动把 `/workflow-run/tmp/` 加入 `.gitignore`，不入库。
 
 ## 自定义模板
@@ -164,6 +166,6 @@ npx @rowansenne/workflow-run seed-templates --diff               # 团队改过�
 
 * 只导入 DocNexus 里还没有的、有默认版本的模板（技术方案、上线方案不在内），已有的不覆盖；项目已接入但缺模板时，安装结束会列出缺哪几份。
 * 若已有 DocNexus 记录对应的文件缺失，会列出缺失文件路径和记录 ID，并停止本轮模板导入／更新，供用户核对文件位置；不自动恢复文件、不修改记录。
-* 之后模板随知识库更新：直接编辑 `workflow-run/docnexus/library/templates/...` 后在业务项目根执行 `./.docnexus/node_modules/.bin/docnexus document sync --id <id>` 采纳；或者在生成文档后，skill 发现你做了结构性调整时会提议同步回模板（你确认后才写入）。每次变更都记录在 DocNexus 的 timeline 里，可追溯。
+* 之后模板随知识库更新：直接编辑 `workflow-run/docnexus/library/templates/...` 后在业务项目根执行 `node <skills>/workflow/scripts/docnexus.mjs document sync --id <id>` 采纳；或者在生成文档后，skill 发现你做了结构性调整时会提议同步回模板（你确认后才写入）。每次变更都记录在 DocNexus 的 timeline 里，可追溯。
 * 模板里的 `{{...}}` 是给 agent 的填写提示，DocNexus 原样保存；不要写成单独一行的 `{{fact:...}}`（那是 DocNexus 的事实引用语法）。
 * 以前放在 `workflow-run/templates/` 下的项目模板：接入 DocNexus 后，缺模板时 skill 会把它作为 `import_from` 提议导入知识库；导入后删除这些文件。

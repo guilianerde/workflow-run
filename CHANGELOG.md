@@ -2,10 +2,11 @@
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)。
 
-## [Unreleased]
+## [2.2.1] - 2026-12-05
 
 ### 变更
 
+- 完整工作流默认接入全局 DocNexus 1.x。每个项目使用固定的 `workflow-run/docnexus/`，支持业务 Git 和独立知识远端。`upgrade --with-docnexus` 刷新项目入口和缺失模板。已有 format 7 项目复用原库，旧布局由团队显式迁移。
 - 能力单元必须显式声明是否支持独立调用。安装和加载项目装配时会校验 `standalone`，仅供挂载的单元可以继续按名调用，尝试在项目中公开它会收到配置错误。兼容旧清单中的显式独立入口。单独安装查询工具后可通过 `workflow-run tools [单元名]` 查询公开目录或读取调用指引。
 - `/dev` 的 F4A 按所选对接方逐项校验契约变更与联调场景。F6 在本版代码上记录各场景的实测证据或待联调原因，实测失败时回 F5。F8 交付说明带有联调方案链接和逐项结果。
 
@@ -543,7 +544,8 @@
 - 安装器改为单一 Node 实现，`init-skills.sh` / `init-skills.ps1` 只是薄封装。
 - `code-review` 改名为 `project-review`，升级时自动清理旧名。
 
-[Unreleased]: https://github.com/guilianerde/workflow-run/compare/v2.2.0...HEAD
+[Unreleased]: https://github.com/guilianerde/workflow-run/compare/v2.2.1...HEAD
+[2.2.1]: https://github.com/guilianerde/workflow-run/compare/v2.2.0...v2.2.1
 [2.2.0]: https://github.com/guilianerde/workflow-run/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/guilianerde/workflow-run/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/guilianerde/workflow-run/compare/v1.0.0...v2.0.0

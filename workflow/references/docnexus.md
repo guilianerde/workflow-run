@@ -4,13 +4,12 @@
 
 ## DocNexus 的运行位置
 
-DocNexus 在业务项目根运行，使用 `.docnexus/node_modules/.bin/docnexus`；运行依赖、skills、草稿和索引都在 `.docnexus/`。初始化参数为 `init --output-dir workflow-run --agent none`，配置写入 `.docnexus/project.json`，知识输出在 `workflow-run/docnexus/`。
+业务项目的知识库固定在 `workflow-run/docnexus/`。从业务根运行 `node <skills>/workflow/scripts/docnexus.mjs <参数>`，或在全局模式下运行 `docnexus <参数>`。
 
-- 也可使用 `node <skills>/workflow/scripts/docnexus.mjs <参数>`，辅助脚本用 `node <skills>/workflow/scripts/docnexus.mjs --node .docnexus/skills/<…>.mjs <参数>`；所有路径都相对业务项目根。
-- 使用 status 返回的 `workspace_path` / `library_path` / `internal_directory` 和 draft / document 返回的路径。不再做旧版的工作目录切换或前缀转换。知识读取和引用都写 `workflow-run/docnexus/library/<path>`。
-- `resolve.mjs status` 给出 `root`、`internal`、`workspace` 与 `run`；`knowledge.mjs` 的 `path` 与 `file` 都是 CLI 返回的业务根相对路径；`resolve.mjs template` 给出模板实际位置。
-- 不在 `workflow-run/` 内安装或初始化 DocNexus，不使用旧版根目录 `docnexus/` 的 CLI，也不回退到全局 CLI。缺失时通过 workflow-run 安装 / 升级修复。
-- `workflow-run/` 是独立文档仓库时，知识输出可由多个服务共用；各服务仍在自己的业务根配置 `.docnexus/project.json`、运行本机 CLI。写入后 `requirement.mjs pending` 的 `knowledge_files`、`knowledge_commands` 给出知识仓库的待提交内容与命令，按既有授权提交，推送另行授权。
+- `resolve.mjs status` 返回 `docnexus.mode`、`root`、`workspace`、`internal` 与 `run`。全局模式还提供绑定的 `project_id` 和 `git_mode`。本机未登记或绑定位置不符时按 `how` 修复。
+- 读取和填写草稿使用 CLI 实际返回的文件位置。全局模式的草稿在知识库的 `.docnexus/` 中。团队产物中的引用写 `workflow-run/docnexus/library/<库内路径>`；查询结果的 `library_path` 可用于定位正文。
+- 本地 format 7 项目从业务根的 `.docnexus/` 运行。全局模式复用 PATH 上的官方 CLI，业务根的 `.docnexus.json` 记录项目 ID。
+- `requirement.mjs pending` 按 Git 归属给出知识提交提示。全局 `host` 模式随业务 Git 提交，`standalone` 模式的 `docnexus sync` 包含推送，须取得推送授权。
 
 ## 写入 DocNexus 的分类
 

@@ -7,6 +7,9 @@
 需要 **Node.js >= 22.13** 与 npm。请在业务项目根目录执行安装命令，Windows 安装和升级使用管理员终端。
 
 ```bash
+# 完整工作流每台机器先安装一次 DocNexus
+npm install -g @rowansenne/docnexus@1
+
 # Codex：非交互安装，暂不配置数据库
 npx @rowansenne/workflow-run@latest --envs codex --yes --skip-db
 
@@ -14,7 +17,7 @@ npx @rowansenne/workflow-run@latest --envs codex --yes --skip-db
 npx @rowansenne/workflow-run@latest --with-codegraph
 ```
 
-完整工作流自动接入 DocNexus 并导入缺失的默认文档模板。安装后重新打开代理会话，通过 `/workflow profile` 填写项目画像，使用 `/workflow status` 检查状态。
+完整工作流在业务 Git 项目内绑定 `workflow-run/docnexus/`，并导入缺失的默认文档模板。安装后重新打开代理会话，通过 `/workflow profile` 填写项目画像，使用 `/workflow status` 检查状态。
 
 快速开发可单独选装 `--skills devQ`，只带上 `devq` 技能和公共运行器。在有初始提交的 Git 项目里输入 `/devQ 修正订单列表的空状态文案` 即可开始。[独立安装与入口](docs/installation.md#单独安装-devq)
 
@@ -79,7 +82,7 @@ npx @rowansenne/workflow-run@latest view --open             # 打开本地文档
 npx @rowansenne/workflow-run@latest seed-templates --update # 补入模板并更新未定制的旧默认模板
 ```
 
-团队共享 `.agents/skills/`、画像和流程产物；本机连接、凭据及 `profile.local.json` 不提交。更新 DocNexus 前阅读[旧布局清理说明](docs/integrations.md#破坏性更新旧布局强制清理)。
+团队共享 `.agents/skills/`、画像和流程产物；本机连接、凭据及 `profile.local.json` 不提交。更新 DocNexus 前阅读[项目绑定与迁移说明](docs/docnexus-integration-plan.md)。
 
 全部子命令与安装参数见[安装与升级](docs/installation.md#子命令)，提交边界和模板定制见[团队指南](docs/team-guide.md)。
 

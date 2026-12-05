@@ -13,33 +13,26 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { loadSkills, deriveMeta, TEMPLATE_CATEGORY, TEMPLATE_CATEGORY_REASON } from './skills.mjs';
-import { docnexusBin, docnexusRoot, docnexusWorkspace } from './lib/core.mjs';
-import { docnexusConnected } from '../workflow/scripts/docnexus-layout.mjs';
+import { commandError, docnexusWorkspace, inspectDocNexus, runDocNexus } from '../workflow/lib/docnexus.mjs';
 
 // 模板清单来自各 skill 的 skill.json（templates 字段）。没有 src 的（技术方案、上线方案）不随 skills 提供默认版本，
 // 由用户第一次使用时按样例创建，不在导入与版本跟踪之列
 export const TEMPLATES = deriveMeta(loadSkills(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'))).templates.filter((t) => t.src);
 export { TEMPLATE_CATEGORY };
 
-const IS_WIN = process.platform === 'win32';
 const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
-// CLI 在业务项目根运行，草稿与知识路径按返回值使用。
-const binPath = (root) => docnexusBin(root);
-
-function docnexus(root, args) {
-  const r = spawnSync(binPath(root), args, { cwd: docnexusRoot(root), encoding: 'utf8', shell: IS_WIN, maxBuffer: 64 * 1024 * 1024 });
-  let json = null;
-  try { json = JSON.parse(r.stdout); } catch { /* 非 JSON 输出 */ }
-  return { ok: r.status === 0, json, err: (r.stderr || r.stdout || '').trim() };
-}
-
-function requireDocNexus(root) {
-  if (!docnexusConnected(root)) {
-    throw new Error('未检测到新版 DocNexus（需要 .docnexus/project.json 的 output_dir=workflow-run 与 .docnexus/node_modules/.bin/docnexus）。先加 --with-docnexus 接入。');
-  }
+function templateClient(root) {
+  const state = inspectDocNexus(root);
+  if (!state.ok) throw new Error('未检测到新版 DocNexus：' + state.how);
+  return args => {
+    const result = runDocNexus(root, args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }, state);
+    try {
+      if (result.status === 0) return { ok: true, json: JSON.parse(result.stdout) };
+    } catch { /* 非 JSON 响应同样是失败。 */ }
+    return { ok: false, err: commandError(result) };
+  };
 }
 
 const libFile = (root, t) => path.join(docnexusWorkspace(root), 'library', t.file);
@@ -47,19 +40,18 @@ const defaultContent = (tplDir, t) => fs.readFileSync(path.join(tplDir, t.src), 
 
 // 写草稿并提交；baseVersion 为 'new'（新建）或已有记录的 record_version（更新，带 --replace）。成功返回 null，失败返回错误信息
 // 分类以调用方显式分类封存（--category doc-template），不走模型分类。
-function writeDraft(root, t, content, metadata, baseVersion) {
-  const draft = docnexus(root, ['draft', 'new', '--slug', `template-${t.skill}`]);
+function writeDraft(root, call, t, content, metadata, baseVersion) {
+  const draft = call(['draft', 'new', '--slug', `template-${t.skill}`]);
   if (!draft.ok || !draft.json?.artifacts) return draft.err || 'draft new 失败';
   const a = draft.json.artifacts;
-  const dn = docnexusRoot(root);
-  fs.writeFileSync(path.join(dn, a.source), content);
-  fs.writeFileSync(path.join(dn, a.document), content);
-  fs.writeFileSync(path.join(dn, a.metadata), JSON.stringify(metadata, null, 2) + '\n');
-  const seal = docnexus(root, ['draft', 'seal', '--id', draft.json.draft_id, '--file', t.file, '--base-version', baseVersion,
+  fs.writeFileSync(path.resolve(root, a.source), content);
+  fs.writeFileSync(path.resolve(root, a.document), content);
+  fs.writeFileSync(path.resolve(root, a.metadata), JSON.stringify(metadata, null, 2) + '\n');
+  const seal = call(['draft', 'seal', '--id', draft.json.draft_id, '--file', t.file, '--base-version', baseVersion,
     '--category', TEMPLATE_CATEGORY, '--category-reason', TEMPLATE_CATEGORY_REASON]);
-  const add = seal.ok ? docnexus(root, ['document', 'add', '--draft', draft.json.draft_id, ...(baseVersion === 'new' ? [] : ['--replace'])]) : seal;
+  const add = seal.ok ? call(['document', 'add', '--draft', draft.json.draft_id, ...(baseVersion === 'new' ? [] : ['--replace'])]) : seal;
   if (add.ok) return null;
-  docnexus(root, ['draft', 'discard', '--id', draft.json.draft_id, '--force']);
+  call(['draft', 'discard', '--id', draft.json.draft_id, '--force']);
   return add.err || '提交失败';
 }
 
@@ -78,7 +70,7 @@ const newMetadata = (t) => ({
 const pick = (skills) => (skills ? TEMPLATES.filter((t) => skills.includes(t.skill)) : TEMPLATES);
 
 export function seedTemplates(root, tplDir, { ok = console.log, warn = console.error, version = '', skills, quietSkip = false } = {}) {
-  requireDocNexus(root);
+  const call = templateClient(root);
   const result = { seeded: [], skipped: [], failed: [], records: {} };
   const templates = pick(skills);
   // DocNexus 写入会校验所有已登记正文；缺文件时只报告，不自动恢复或继续写入。
@@ -101,7 +93,7 @@ export function seedTemplates(root, tplDir, { ok = console.log, warn = console.e
       continue;
     }
     const content = defaultContent(tplDir, t);
-    const err = writeDraft(root, t, content, newMetadata(t), 'new');
+    const err = writeDraft(root, call, t, content, newMetadata(t), 'new');
     if (err) { result.failed.push({ file: t.file, error: err }); warn(`导入 ${t.file} 失败：${err}`); continue; }
     result.seeded.push(t.file);
     result.records[t.file] = { version, sha256: sha256(content) };
@@ -128,23 +120,23 @@ export function templateStatus(root, tplDir, records = {}, skills) {
 
 // 把 outdated 的模板更新为当前默认模板（保留库中已有的元数据）。返回 { updated, failed, records }
 export function updateTemplates(root, tplDir, records = {}, { ok = console.log, warn = console.error, version = '', skills } = {}) {
-  requireDocNexus(root);
+  const call = templateClient(root);
   const result = { updated: [], failed: [], records: {} };
   const targets = templateStatus(root, tplDir, records, skills).filter((s) => s.status === 'outdated');
   if (!targets.length) { ok('没有可自动更新的模板（只更新导入后未被改动、且默认模板有新版的）'); return result; }
-  const q = docnexus(root, ['document', 'query', '--all', '--category', TEMPLATE_CATEGORY]);
+  const q = call(['document', 'query', '--all', '--category', TEMPLATE_CATEGORY]);
   if (!q.ok) throw new Error(`document query 失败：${q.err}`);
   for (const s of targets) {
     const t = TEMPLATES.find((x) => x.file === s.file);
     const doc = (q.json?.documents ?? []).find((d) => d.file_path === t.file);
     if (!doc) { result.failed.push({ file: t.file, error: '知识库中找不到对应记录' }); warn(`更新 ${t.file} 失败：知识库中找不到对应记录`); continue; }
-    const got = docnexus(root, ['document', 'get', '--id', doc.id, '--include', 'metadata']);
+    const got = call(['document', 'get', '--id', doc.id, '--include', 'metadata']);
     // 保留库中已有的元数据，但分类固定为 doc-template（模板按这个分类查询）
     const metadata = got.ok && got.json?.metadata
       ? { ...got.json.metadata, category: TEMPLATE_CATEGORY, category_reason: TEMPLATE_CATEGORY_REASON }
       : newMetadata(t);
     const content = defaultContent(tplDir, t);
-    const err = writeDraft(root, t, content, metadata, got.json?.record_version ?? doc.record_version);
+    const err = writeDraft(root, call, t, content, metadata, got.json?.record_version ?? doc.record_version);
     if (err) { result.failed.push({ file: t.file, error: err }); warn(`更新 ${t.file} 失败：${err}`); continue; }
     result.updated.push(t.file);
     result.records[t.file] = { version, sha256: sha256(content) };

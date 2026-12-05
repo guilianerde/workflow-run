@@ -123,7 +123,7 @@ test('doctor 报告产出目录与 DocNexus；卸载撤掉链接和段落，work
 
   r = p.cli('uninstall');
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.match(r.stdout, /已移除指向 \.docnexus\/skills 的 \d+ 个 DocNexus skill 链接，以及 CLAUDE\.md、AGENTS\.md 里的 DocNexus 段落/);
+  assert.match(r.stdout, /已移除 \d+ 个项目 DocNexus skill 链接，以及 CLAUDE\.md、AGENTS\.md 里的 DocNexus 段落/);
   assert.equal(p.read('CLAUDE.md'), '# 项目说明\n\n手写的内容\n');
   assert.ok(!p.exists('AGENTS.md'), '只有段落的文件删掉');
   assert.ok(p.exists('.docnexus/skills/docnexus-recall/SKILL.md'), 'workflow-run/ 里的 DocNexus 不动');

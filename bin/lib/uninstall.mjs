@@ -39,19 +39,21 @@ export function uninstall(root) {
     if (n) ok(`已移除 ${toPosix(rel)} 下 ${n} 个指向 ${toPosix(CANON_DIR)} 的软链接`);
   }
 
-  // 1b. 移除指向 .docnexus/skills 的入口及上下文；运行环境和知识输出保留。
+  // 1b. 清理登记的入口及旧本地链接，保留知识库和官方的独立接入。
   {
     const src = path.join(docnexusInternal(root), 'skills');
+    const records = Object.assign({}, ...found.map(([, m]) => m.docnexusLinks));
     let n = 0;
     for (const rel of bases) {
       const dir = path.join(root, rel);
       for (const name of fs.existsSync(dir) ? fs.readdirSync(dir) : []) {
         const link = path.join(dir, name);
-        if (lstat(link)?.isSymbolicLink() && linkPointsTo(link, path.join(src, name))) { removeLink(link); n++; }
+        if (!lstat(link)?.isSymbolicLink()) continue;
+        if (linkPointsTo(link, path.join(src, name)) || fs.readlinkSync(link) === records[toPosix(path.join(rel, name))]) { removeLink(link); n++; }
       }
     }
     const files = removeDocNexusContext(root);
-    if (n || files.length) ok(`已移除指向 ${toPosix(path.relative(root, src))} 的 ${n} 个 DocNexus skill 链接${files.length ? `，以及 ${files.join('、')} 里的 DocNexus 段落` : ''}（.docnexus/ 运行环境与 workflow-run/docnexus/ 知识输出保留）`);
+    if (n || files.length) ok(`已移除 ${n} 个项目 DocNexus skill 链接${files.length ? `，以及 ${files.join('、')} 里的 DocNexus 段落` : ''}（保留项目知识库和 DocNexus 运行环境）`);
   }
 
   removeArtifactContext(root);
