@@ -2,6 +2,18 @@
 
 为 Codex、Claude Code、豆包办公、Qwen Code 和 WorkBuddy 安装项目级 skills，覆盖开发、代码审查、只读查询和文档交付。功能开发、缺陷修复和快速开发各有独立流程定义，共用代码运行器。
 
+## 全景架构
+
+打开 [workflow-run 全景架构图](docs/architecture.html)，可以从全局组件关系看完整系统：
+
+- 入口与 Skill 编排：`workflow` 路由，`dev`、`devQ`、`project-review` 和各查询 / 文档 Skill 的接入方式
+- 三条流程：功能开发 F1–F8、缺陷修复 B1–B5、快速开发 Q1–Q4，共 18 个节点位置和 40 个业务步骤
+- 核心运行器：装配校验、节点推进、步骤执行、验收与出口选择
+- 共享能力与外部系统：DocNexus、数据库、CodeGraph、Nacos、Wiki，以及核心 / 流程 / 节点三级作用域
+- 状态与证据：运行状态、代码快照、验证、审查、交付与版本化文档的流转
+
+图中的组件可点击跳转到对应章节，悬停或用键盘聚焦会高亮上下游关系。
+
 ## 安装
 
 需要 **Node.js >= 22.13** 与 npm。请在业务项目根目录执行安装命令，Windows 安装和升级使用管理员终端。
@@ -90,6 +102,6 @@ npx @rowansenne/workflow-run@latest seed-templates --update # 补入模板并更
 
 [安装与升级](docs/installation.md) · [工作流与命令](docs/workflows.md) · [外部能力集成](docs/integrations.md) · [团队指南](docs/team-guide.md) · [维护与发布](docs/development.md) · [更新记录](CHANGELOG.md)
 
-[架构图解](docs/architecture.html) · [分步安装教程](docs/full-install.html)
+[全景架构图](docs/architecture.html) · [分步安装教程](docs/full-install.html)
 
 架构演进：[整体开发目标](docs/workflow-control-roadmap.md) · [第一阶段方案](docs/workflow-core-phase-one.md) · [第一阶段实施报告](docs/workflow-core-phase-one-report.md) · [流程、节点、执行步骤与共享能力架构设计](docs/workflow-node-plugin-architecture.md) · [能力单元实施方案](docs/query-capability-unit-plan.md)
