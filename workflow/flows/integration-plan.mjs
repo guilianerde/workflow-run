@@ -51,17 +51,19 @@ const assessImpact = {
 const audiencesOf = impact => [...new Set(impact.changes.flatMap(c => c.audiences))];
 const askGeneration = {
   id: 'integration.choose', inputs: { impact: impactType }, outputs: { selection: selectionType }, idempotent: true,
+  prompt: '请核对接口变化和受影响的对接方，选择为全部、指定对接方生成联调方案，或本次跳过。' +
+    '按用户选择提交 {"choice":"generate"}（指定对接方时附 audiences 名称数组）或 {"choice":"skip"}。',
   reply: contract('integration-choice', r => (r?.choice === 'skip' && r.audiences === undefined) ||
     (r?.choice === 'generate' && (r.audiences === undefined || names(r.audiences)))),
   run(_ctx, { impact }) {
     if (!impact.changes.length) return ok({ selection: { choice: 'not_applicable' } });
-    return wait('user', '请核对以下接口变化和受影响的对接方。要为全部或其中哪些对接方生成联调方案，也可以选择本次跳过。', impact);
+    return wait('user', this.prompt, impact);
   },
   resume(_ctx, { impact }, { choice, audiences }) {
     if (choice === 'skip') return ok({ selection: { choice: 'declined' } });
     const available = audiencesOf(impact);
     if (audiences?.some(name => !available.includes(name))) {
-      return wait('user', '请从本轮受影响的对接方中选择，或选择本次跳过。', { ...impact, available });
+      return wait('user', '所选名称超出本轮 available 列表。' + this.prompt, { ...impact, available });
     }
     return ok({ selection: { choice, audiences: audiences ?? available } });
   },

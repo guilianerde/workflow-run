@@ -32,7 +32,7 @@ const alive = (pid) => {
   catch (e) { return e.code === 'EPERM'; } // 存在但不属于当前用户
 };
 
-const busy = (lock) => new Error(`需求元信息正在写入，请稍后重试：${lock}`);
+const busy = (lock) => Object.assign(new Error(`需求元信息正在写入，请稍后重试：${lock}`), { code: 'META_BUSY' });
 const expired = (file) => Date.now() - fs.statSync(file).mtimeMs > STALE_MS;
 
 function removeEmptyLock(lock) {
@@ -92,10 +92,22 @@ function acquire(lock) {
   throw busy(lock);
 }
 
-export function updateMeta(file, update, { root = process.cwd(), allowFinalization = false } = {}) {
+// 运行器持有执行权时，另一进程仍可能短暂占锁检查该执行权。
+function acquireForWrite(lock, waitMs) {
+  const deadline = Date.now() + waitMs;
+  for (;;) {
+    try { return acquire(lock); }
+    catch (error) {
+      if (error.code !== 'META_BUSY' || Date.now() >= deadline) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+    }
+  }
+}
+
+export function updateMeta(file, update, { root = process.cwd(), allowFinalization = false, lockWaitMs = 0 } = {}) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const lock = lockPath(root, file);
-  const release = acquire(lock);
+  const release = acquireForWrite(lock, lockWaitMs);
   const tmp = path.join(path.dirname(lock), `${path.basename(file)}.${randomUUID()}.tmp`);
   try {
     const current = readMeta(file);

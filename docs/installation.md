@@ -43,19 +43,17 @@ npx @rowansenne/workflow-run@latest --envs claude --skip-db --yes
 npx @rowansenne/workflow-run --envs codex --skills nacos-config,database-query,code-graph --skip-db --yes
 ```
 
-默认开放三个工具的独立 Skill。需要将 Nacos 仅供已注册的共享调用使用时，在目标项目的 `workflow-run/capabilities.json` 设置：
+单独选装查询能力会带上 workflow 宿主入口，默认独立发布清单为空。需要在流程外使用 Nacos 时，在项目的 `workflow-run/assembly.mjs` 加入下列具名导出，已有的默认装配函数可继续声明节点挂载。
 
-```json
-{
-  "nacos-config": {
-    "standalone": { "visibleToAgent": false }
-  }
-}
+```js
+export const standalone = ['nacos-config'];
 ```
 
-执行 `workflow-run upgrade` 或重新安装后同步宿主入口。对 Nacos 设置为 `true` 或移除覆盖，再执行升级即可恢复入口。连接配置、查询模块和共享挂载可继续使用。单独选装工具后即可运行 `workflow-run tools` 查看项目公开的工具，再用 `workflow-run tools nacos-config` 读取它的使用指引。已安装 workflow 时也可用 `node <skills>/workflow/scripts/resolve.mjs tools [单元名]`。Agent 刷新发现列表的时机由宿主决定。节点级挂载及输入见[运行协议](../workflow/references/graph-runner.md)。
+运行 `workflow-run tools` 查看目录，`workflow-run tools nacos-config` 读取指引。将命名输入（例如 `{"request":{"conn":"test","dataId":"flags.json","key":"pay.enabled"}}`）写入 JSON 文件后，用 `workflow-run tools nacos-config --input <文件>` 调用。已安装的宿主入口提供同一操作 `node <skills>/workflow/scripts/resolve.mjs tools`。修改发布清单会在下一次调用生效。
 
-单元作者声明 `supported: false` 时，项目可将它挂为共享能力。项目配置尝试开启它的独立入口会报错。能力单元须显式提供合法声明，详见[独立入口声明与旧清单兼容](workflow-node-plugin-architecture.md#能力单元的独立入口声明)。
+从旧版升级时，将需要独立公开的单元列入数组，再移走 `workflow-run/capabilities.json` 并运行 `workflow-run upgrade`。升级会清理旧的独立 Skill，保留连接配置。仅在节点使用的能力只需挂载并在相应步骤的 `uses` 中声明。[能力接入契约](workflow-node-plugin-architecture.md#能力单元的独立入口声明)
+
+管理员使用的底层命令另见[Nacos CLI](../nacos-config/references/cli.md)、[数据库 CLI](../database-query/references/cli.md) 和[代码图谱 CLI](../code-graph/references/cli.md)。
 
 ### 单独安装 devQ
 
@@ -158,7 +156,7 @@ npx @rowansenne/workflow-run@latest doctor --offline
 │   ├── config.json                   # 数据库连接（init 生成，已加入 .gitignore）
 │   ├── scripts/query.mjs             # 执行查询：会话只读、写语句拦截、自动 LIMIT、脱敏
 │   └── references/schema.md          # 表结构速查（初始为空，建议补齐后提交）
-├── nacos-config/                     # 独立只读远程配置查询，无其他 skill 运行依赖
+├── nacos-config/                     # 只读远程配置查询，宿主入口由 workflow 提供
 │   ├── SKILL.md
 │   ├── scripts/config.mjs            # inspect 本地定位 / get 远程读取、参数查询、脱敏
 │   ├── package.json                  # YAML 解析依赖；首次需要时在本目录安装

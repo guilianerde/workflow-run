@@ -54,9 +54,11 @@ test('安装版 /dev 的 F4A 在原轮恢复，使用 DocNexus 团队模板并�
   const question = s.pending.id;
   assert.equal(s.status, 'waiting_user');
   assert.deepEqual(s.pending.data.changes, changes);
+  assert.match(s.pending.prompt, /audiences/);
   assert.equal(flow(['continue', '--id', s.id]).pending.id, question);
   s = answer(s, { choice: 'generate', audiences: ['未知系统'] });
   assert.equal(s.status, 'waiting_user');
+  assert.match(s.pending.prompt, /"skip"/);
   const decisionId = s.pending.id;
   const selection = { choice: 'generate', audiences: ['前端'] };
   s = answer(s, selection);
@@ -102,6 +104,7 @@ test('安装版 /dev 的 F4A 在原轮恢复，使用 DocNexus 团队模板并�
   assert.deepEqual(artifact.scenarios, [{ ...scenario, id: 'S1', changeIds: ['C1'] }]);
   assert.deepEqual(artifact.changes, [{ ...changes[0], audiences: ['前端'] }]);
   assert.deepEqual(s.pending.data.integrationPlan, artifact);
+  assert.match(s.pending.prompt, /integrationPlan\.path/);
   assert.equal(fs.readFileSync(path.join(root, artifact.path), 'utf8'), draft.text);
   assert.equal(artifact.digest, hash(draft.text));
   assert.equal(fs.readdirSync(path.join(root, path.dirname(artifact.path))).length, 1);
@@ -135,6 +138,7 @@ test('F4A 收取澄清，契约冲突携证据回 F4，新版重新询问后可�
   s = answer(s, { conflict: '退款中是否可发货存在两种约定', evidence: 'F4 的状态表写暂缓，时序图写立即派单' });
   assert.equal(current(s).key, 'F4', s.reason);
   assert.equal(s.pending.data.rework.evidence.plan.digest, hash(plan));
+  assert.match(s.pending.prompt, /rework/);
   s = answer(s, { text: plan + '\n以暂缓派单为准。' });
   s = answer(s, { confirmed: true });
   assert.equal(current(s).key, 'F4A');
@@ -223,6 +227,7 @@ test('按对接方逐项核验契约，失败回 F5 重验，交付只引用本�
   s = answer(s, { blockers: [], notes: ['核对退款处理'] });
   assert.equal(current(s).key, 'F8', s.reason);
   assert.deepEqual(s.pending.data.integration, { changeDigest: finalCode, plan: artifact, results: [passed, pending] });
+  assert.match(s.pending.prompt, /integration\.plan\.path/);
   const planFile = path.join(root, artifact.path);
   fs.appendFileSync(planFile, '\n手改了已经生成的方案。\n');
   s = answer(s, { choice: 'deliver' });

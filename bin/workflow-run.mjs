@@ -17,14 +17,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { seedTemplates, updateTemplates } from './seed-templates.mjs';
-import { standaloneVisibility } from './skills.mjs';
-import { publishedTools } from '../workflow/lib/capability-units.mjs';
-import { TPL_DIR, PKG, ENV_NAMES, CANON_DIR, LINK_ENVS, HOME, SKILLS, SKILL_LIST, findManifests, resolveSkillSelection, step, ok, warn, CliError, fail, isAdminTerminal } from './lib/core.mjs';
+import { discoverCapabilities, publishedTools } from '../workflow/lib/capability-units.mjs';
+import { TPL_DIR, PKG, ENV_NAMES, CANON_DIR, LINK_ENVS, HOME, SKILLS, SKILL_LIST, findManifests, resolveSkillSelection, step, ok, warn, CliError, fail, lstat, isAdminTerminal } from './lib/core.mjs';
 import { ask, closePrompt } from './lib/prompt.mjs';
 import { findExistingDbConfig, getDb } from './lib/db.mjs';
-import { report, installSkills, linkSkills, updateGitignore, setupHome, recordEnv, visibilityChanged } from './lib/install.mjs';
+import { report, installSkills, linkSkills, updateGitignore, setupHome, recordEnv, needsCapabilityUpgrade } from './lib/install.mjs';
 import { setupCodeGraph } from './lib/codegraph.mjs';
-import { uninstall } from './lib/uninstall.mjs';
+import { uninstall, linkPointsTo } from './lib/uninstall.mjs';
 import { writeArtifactContext } from './lib/artifact-context.mjs';
 import { commandRecords, installProjectCommands } from './lib/project-commands.mjs';
 import { checkNodeForDocNexus, setupDocNexus, refreshDocNexusLinks, templateRecords, saveTemplateRecords, reportTemplateStatus, installedSkills, printTemplateDiffs } from './lib/docnexus.mjs';
@@ -39,7 +38,7 @@ const HELP = `用法: workflow-run [命令] [选项]
 命令：
   /devQ <任务>         从 Q1 启动快速开发流程，使用 - 从标准输入读任务原文
   flow <动作>          运行代码装配的流程。flow --help 查看启动、答复与恢复命令
-  tools [单元名]       列出本项目公开的独立工具，指定单元时返回调用指引
+  tools [单元名] [--input <JSON文件|->]  列出已发布能力、读取指定能力指引或使用命名输入调用
   init（默认）         安装或重装 skills
   upgrade              按安装清单里的环境与模式非交互升级到当前版本（保留数据库配置等用户配置；skills 文件一律更新为新版，手改过的先备份到 workflow-run/tmp/upgrade-backup/）；
                        完整工作流复用已有 DocNexus 绑定，刷新宿主入口，补入缺失模板。全局 CLI 由 npm 管理。
@@ -94,6 +93,9 @@ function parseArgs(argv) {
       case '--with-docnexus': o.withDocNexus = true; break;
       case '--with-codegraph': o.withCodeGraph = true; break;
       case '--copy': o.copy = true; break;
+      case '--input':
+        if (o.cmd !== 'tools') fail('--input 在此处仅用于 tools');
+        o.input = val(); break;
       case '--skills': o.skills = val(); break;
       case '--seed-templates': break; // 安装始终补入模板，保留旧参数写法
       case '--uninstall': o.cmd = 'uninstall'; cmdGiven = true; break;
@@ -150,7 +152,10 @@ async function resolveEnvs(o) {
 async function main() {
   let o = parseArgs(process.argv.slice(2));
   if (o.cmd === 'tools') {
-    console.log(JSON.stringify(await publishedTools(o.root, { id: o.tool }), null, 2));
+    const inputs = o.input === undefined ? undefined :
+      JSON.parse(fs.readFileSync(o.input === '-' ? 0 : path.resolve(o.root, o.input), 'utf8'));
+    const result = await publishedTools(o.root, { id: o.tool, inputs });
+    console.log(JSON.stringify(result, null, 2));
     return 0;
   }
   if (o.cmd === '/devQ') {
@@ -212,7 +217,7 @@ async function main() {
   ${again}`);
   }
   if (o.cmd === 'upgrade') o = upgradeOptions(o);
-  const visibility = await standaloneVisibility(o.root, SKILL_LIST);
+  const units = await discoverCapabilities(o.root, TPL_DIR, SKILL_LIST);
   const sel = await resolveEnvs(o);
   step(`目标环境：${sel.join(' ')}`);
   let skills;
@@ -221,8 +226,8 @@ async function main() {
   if (o.skills) step(`安装的 skill：${skills.join(' ')}（含 requires 依赖）`);
   const workflowSelected = skills.includes('workflow');
   const previousCommands = commandRecords(findManifests(o.root).map(({ m }) => m));
-  const runtimeOnly = skills.includes('devq') && !o.withDocNexus &&
-    !resolveSkillSelection(requested.filter(id => id !== 'devq')).includes('workflow');
+  const runtimeOnly = workflowSelected && !o.withDocNexus &&
+    !resolveSkillSelection(requested.filter(id => id !== 'devq' && !units.has(id))).includes('workflow');
   const needsDocNexus = (workflowSelected && !runtimeOnly) || o.withDocNexus;
   if (needsDocNexus) {
     step('检查 DocNexus 的依赖');
@@ -239,8 +244,6 @@ async function main() {
     db = await getDb(o);
   }
 
-  const docnexus = needsDocNexus ? setupDocNexus(o.root) : null;
-
   // 安装目标：单一来源模式下 .agents/skills 只装一次，其余环境建链接；--copy 时各环境各装一份
   const targets = [];
   const links = [];
@@ -252,7 +255,8 @@ async function main() {
     for (const [env, dir] of Object.entries(LINK_ENVS)) if (sel.includes(env)) links.push([env, dir]);
   }
 
-  const ctx = { root: o.root, yes: o.yes, envs: sel, mode: o.copy ? 'copy' : 'symlink', skills, visibility, runtimeOnly };
+  const docnexus = needsDocNexus ? setupDocNexus(o.root) : null;
+  const ctx = { root: o.root, yes: o.yes, envs: sel, mode: o.copy ? 'copy' : 'symlink', skills, units, runtimeOnly };
   for (const [name, dir] of targets) {
     const abs = path.resolve(o.root, dir);
     step(`安装到 ${name}  ->  ${abs}`);
@@ -263,7 +267,17 @@ async function main() {
     if (!linkSkills(o.root, name, dir, skills)) await installSkills(path.join(o.root, dir), db, { ...ctx, mode: 'copy-fallback' });
   }
   for (const { base, m } of findManifests(o.root)) {
-    if (visibilityChanged(m, visibility)) await installSkills(base, null, { ...ctx, envs: m.envs, mode: m.mode, skills: [] });
+    if (needsCapabilityUpgrade(m, units)) await installSkills(base, null, { ...ctx, envs: m.envs, mode: m.mode, skills: [] });
+  }
+  // 旧的纯查询安装只有单元目录链接。子集升级后也给原宿主接上公共入口。
+  for (const [env, rel] of Object.entries(LINK_ENVS)) {
+    const base = path.join(o.root, rel);
+    const canonical = path.join(o.root, CANON_DIR);
+    if (lstat(path.join(base, 'workflow')) || !fs.existsSync(path.join(canonical, 'workflow/SKILL.md'))) continue;
+    if (![...units.keys()].some(id => linkPointsTo(path.join(base, id), path.join(canonical, id)))) continue;
+    if (!linkSkills(o.root, env, rel, ['workflow'])) {
+      await installSkills(base, null, { ...ctx, envs: [env], skills: ['workflow'], runtimeOnly: true, mode: 'copy-fallback' });
+    }
   }
   closePrompt(); // 模板冲突时可能还要询问，装完再关
 
@@ -282,7 +296,7 @@ async function main() {
       if (r.failed.length) fail('必需文档模板导入失败，安装未完成。修复后运行 npx @rowansenne/workflow-run seed-templates 重试。');
     } catch (e) { fail(e.message); }
   }
-  const codegraph = o.withCodeGraph ? setupCodeGraph(o.root, visibility.get('code-graph') === false ? [] : sel) : 'skipped';
+  const codegraph = o.withCodeGraph ? setupCodeGraph(o.root, sel) : 'skipped';
 
   installProjectCommands(o.root, sel, skills, previousCommands);
 

@@ -15,7 +15,7 @@
 //   --list            列出连接（不含凭据）
 //   --schema [--tables a,b] [--write]   导出表结构为 Markdown；--write 写入 references/schema.md（begin/end 标记之间，先经用户确认）
 //   --schema --tables a,b --indexes     另外列出索引与估算行数，并标出库里不存在的表（dev / project-review 核对改动涉及的表；不能与 --write 同用）
-// 退出码：0 成功；1 执行失败；2 参数 / 配置 / 只读拦截；3 本机没有对应客户端（改用 SKILL.md 中的 JDBC 方式）
+// 退出码：0 成功；1 执行失败；2 参数 / 配置 / 只读拦截；3 本机没有对应客户端（改用 references/cli.md 中的 JDBC 方式）
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -176,8 +176,8 @@ function parseArgs(argv) {
 export function execute(conn, readonly, sql, timeoutSec) {
   const timeoutMs = Math.round(timeoutSec * 1000);
   const cmd = buildCommand(conn, readonly, sql, timeoutMs, password(conn));
-  if (!cmd) return { code: 3, error: `不支持的 driver「${conn.driver}」：按 SKILL.md 用项目的 JDBC 驱动写临时查询类（conn.setReadOnly(true)）` };
-  if (!onPath(cmd.bin)) return { code: 3, error: `本机没有 ${cmd.bin} 客户端：按 SKILL.md 改用 JDBC 临时查询类，或给出 SQL 让用户手动执行` };
+  if (!cmd) return { code: 3, error: `不支持的 driver「${conn.driver}」：按 references/cli.md 用项目的 JDBC 驱动写临时查询类（conn.setReadOnly(true)）` };
+  if (!onPath(cmd.bin)) return { code: 3, error: `本机没有 ${cmd.bin} 客户端：按 references/cli.md 改用 JDBC 临时查询类，或给出 SQL 让用户手动执行` };
   const t0 = Date.now();
   const r = spawnSync(cmd.bin, cmd.args, { encoding: 'utf8', env: { ...process.env, ...cmd.env }, timeout: timeoutMs + 5000, maxBuffer: 64 * 1024 * 1024 });
   const elapsed = Date.now() - t0;

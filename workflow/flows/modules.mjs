@@ -72,13 +72,12 @@ export const wiki = {
   id: 'wiki.read-prd', inputs: { source: T.source }, outputs: { prd: T.prd }, reply: T.prd, idempotent: true,
   async run({ root }, { source }) {
     const dir = path.join(root, '.agents/skills/md-to-wiki');
-    if (!fs.existsSync(path.join(dir, 'wiki-config.json'))) {
-      return wait('host', '通过已连接的 Wiki 读取此页，返回 text、原 source 链接及 version。', { url: source.wikiUrl });
-    }
+    const requestPage = () => wait('host', '读取 url 指向的需求页，保留原文和页面版本。返回对象，text 为正文，source 为收到的原链接，version 为版本字符串。', { url: source.wikiUrl });
+    if (!fs.existsSync(path.join(dir, 'wiki-config.json'))) return requestPage();
     const adapter = await import('../../md-to-wiki/scripts/upload.mjs');
     let config;
     try { config = adapter.loadWikiConfig(dir); }
-    catch { return wait('host', '请通过 Wiki 连接器读取该页并返回带版本正文。', { url: source.wikiUrl }); }
+    catch { return requestPage(); }
     const id = adapter.parsePageId(source.wikiUrl);
     if (!id) return failed('Wiki 来源缺少可读取的页面标识');
     const page = await adapter.getPage(config, id, { text: true });
@@ -89,26 +88,29 @@ export const wiki = {
 };
 export const understand = {
   id: 'requirement.understand', inputs: { source: T.source, prd: optional(T.prd) }, outputs: { draft: T.draft }, reply: T.draft, idempotent: true,
+  prompt: '根据本版 prd 正文和待办中已有的查询结果，提取用户目标与范围。返回三个字符串数组。points 写需求要点，' +
+    'criteria 至少列一项可观察的验收结果，questions 只列仍需决定的业务问题，已明确时填空数组。',
   async run(ctx, { source, prd }) {
     const data = { prd: prd ?? { text: source.text, source: 'input', version: hash(source.text) } };
     if (source.knowledgeQuery) data.knowledge = await ctx.call('core.knowledge', { query: source.knowledgeQuery }, { checkpoint: data });
     if (source.term) data.term = await ctx.call('node.glossary', { term: source.term }, { checkpoint: data });
-    return wait('host', '根据正文整理 points、criteria、questions 三组字符串，保留未决项。', data);
+    return wait('host', this.prompt, data);
   },
   async resume(ctx, { source }, reply, checkpoint) {
     if (!reply.operationId) return ok({ draft: reply });
     if (reply.error) return failed(reply.error);
     const data = { ...checkpoint, ...reply.outputs };
     if (reply.outputs.documents && source.term) data.term = await ctx.call('node.glossary', { term: source.term }, { checkpoint: data });
-    return wait('host', '根据正文和查询结果整理 points、criteria、questions。', data);
+    return wait('host', this.prompt, data);
   },
 };
 export const reviewDraft = hostTask('requirement.review', { draft: T.draft, rules: T.rules }, 'review', T.review,
-  '逐条对照本轮规则评审需求草案，返回阻塞项 blockers 和评审记录 notes。');
+  '按待办中 rules.rules 逐条核对 draft，检查验收条件能否验证、事实是否有依据、哪些边界仍待决定。' +
+  '返回两个字符串数组，blockers 记录妨碍继续调研的问题，notes 写明依据和其余待核对项。');
 
-export function confirmDocument(id) {
-  return { id, inputs: { document: T.document }, outputs: { document: T.document }, reply: T.confirmation, idempotent: true,
-    run: (_ctx, data) => wait('user', '请核对本轮文档，返回 confirmed。需要返工时可附 reason。', data),
+export function confirmDocument(id, prompt = '请核对本轮文档。') {
+  return { id, prompt, inputs: { document: T.document }, outputs: { document: T.document }, reply: T.confirmation, idempotent: true,
+    run: (_ctx, data) => wait('user', prompt + ' 根据用户对这版正文的答复提交布尔字段 confirmed，需要修改时在 reason 中记录具体意见。', data),
     resume(_ctx, { document }, reply) {
       if (reply.confirmed) return ok({ document });
       return { status: 'rework', reason: reply.reason || '用户要求修订', evidence: { digest: hash(document.text), confirmed: false } };
@@ -232,10 +234,15 @@ export function verification(id, options, legacyReproduce = false) {
       if (inputs.reproduction?.method === 'manual') {
         const before = snapshot(ctx);
         if (inputs.change && inputs.change.digest !== before.digest) return staleChange(ctx, inputs.change, before);
-        return { ...wait('user', '请在这个版本按原复现步骤验证，提交实际 result (passed/failed)、observed 和依据 reference。', { ...inputs, changeDigest: before.digest }), checkpoint: { digest: before.digest } };
+        const prompt = reproduce ? '请按复现步骤记录修复前的实际表现，并对照用例的预期。' :
+          '请在修复后的当前版本重做原用例的步骤，与修复前的观察对照。';
+        return { ...wait('user', prompt + '提交本次 result（passed 或 failed）、实际观察 observed 和可核对的证据引用 reference。',
+          { ...inputs, changeDigest: before.digest }), checkpoint: { digest: before.digest } };
       }
       const command = inputs.previous?.command ?? ctx.runInputs.check;
-      return command ? run(ctx, inputs, command) : wait('user', '请提供可在项目根目录执行的检查命令参数数组。', inputs);
+      if (command) return run(ctx, inputs, command);
+      return wait('user', reproduce ? '请提供复现原用例的检查命令参数数组，在项目根目录运行，观察到故障时应返回非零退出码。' :
+        '请提供可在项目根目录执行的检查命令参数数组。', inputs);
     },
     resume(ctx, inputs, reply, checkpoint) {
       if (!checkpoint) return argv(reply) ? run(ctx, inputs, reply) : failed('此待办需要可执行的命令参数数组');

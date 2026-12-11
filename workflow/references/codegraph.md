@@ -4,7 +4,7 @@
 
 ## 优先用 code-graph skill 的脚本
 
-script 模式下，影响面、入口、MQ、定时任务、表这几类问题用 `node <skills>/code-graph/scripts/cg.mjs`（见 `<skills>/code-graph/SKILL.md`）：它直接调 CodeGraph 的库，一次给出改动符号 → 受影响的接口 / MQ 消费者 / 定时任务 / 测试 / 表 / 配置 key，并补上 CodeGraph 看不到的 MQ topic、定时任务和 MyBatis XML 里的表。
+script 模式下，影响面、入口、MQ、定时任务、表这几类问题用 `node <skills>/code-graph/scripts/cg.mjs`（见 `<skills>/code-graph/references/standalone.md`）：它直接调 CodeGraph 的库，一次给出改动符号 → 受影响的接口 / MQ 消费者 / 定时任务 / 测试 / 表 / 配置 key，并补上 CodeGraph 看不到的 MQ topic、定时任务和 MyBatis XML 里的表。
 
 | 场景 | 命令 |
 |---|---|

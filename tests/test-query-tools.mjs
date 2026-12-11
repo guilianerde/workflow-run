@@ -41,7 +41,7 @@ test('Nacos 试验：独立安装和真实 CLI 查询，显式挂载后按 B2 �
   await p.install('nacos-config', noDoc);
   await p.cli(['upgrade'], noDoc);
   assert.equal(fs.existsSync(p.onDisk('.docnexus')), false);
-  assert.equal(fs.existsSync(path.join(p.skills, 'workflow')), false);
+  assert.equal(fs.existsSync(path.join(p.skills, 'workflow/SKILL.md')), true);
   assert.match((await p.cli(['doctor', '--offline'])).stdout, /0 个错误/);
   const requests = [];
   let available = true;
@@ -54,30 +54,34 @@ test('Nacos 试验：独立安装和真实 CLI 查询，显式挂载后按 B2 �
   t.after(() => new Promise(resolve => server.close(resolve)));
   const config = { connections: { test: { server_addr: 'http://127.0.0.1:' + server.address().port, namespace: 'orders' } } };
   fs.writeFileSync(path.join(p.skills, 'nacos-config/config.json'), JSON.stringify(config));
+  assert.deepEqual(await publicTools(), []);
+  const extension = p.onDisk('workflow-run/assembly.mjs');
+  fs.mkdirSync(path.dirname(extension), { recursive: true });
+  const publish = "export const standalone = ['nacos-config'];\n";
+  fs.writeFileSync(extension, publish);
   const [listed] = await publicTools();
   assert.equal(listed.id, 'nacos-config');
   assert.equal(Object.hasOwn(listed, 'instructions'), false);
   const details = await publicTools(listed.id);
   assert.equal(details.instructions, fs.readFileSync(p.onDisk(listed.guide), 'utf8'));
-  const command = /node <skills>\/(\S+) get --conn/.exec(details.instructions);
-  assert.ok(command, '独立指引给出命名连接的查询入口');
-  const direct = await p.script(command[1], ['get', '--conn', 'test', '--data-id', 'flags.json', '--key', 'pay']);
+  const queryFile = p.onDisk('input.json');
+  fs.writeFileSync(queryFile, JSON.stringify({ request: { conn: 'test', dataId: 'flags.json', key: 'pay' } }));
+  const direct = (await publicTools('nacos-config', '--input', queryFile)).result;
   assert.deepEqual(direct.values, { 'pay.enabled': false, 'pay.token': '******' });
   await p.install('workflow', withLocalDocNexus());
   const directory = () => p.script('workflow/scripts/resolve.mjs', ['tools']);
   const [tool] = await directory();
   assert.equal(tool.id, 'nacos-config');
-  assert.match(fs.readFileSync(p.onDisk(tool.guide), 'utf8'), /config\.mjs get/);
-  assert.match(fs.readFileSync(p.onDisk(tool.entry), 'utf8'), /references\/standalone\.md/);
+  assert.match(details.instructions, /dataId/);
+  assert.equal(fs.existsSync(path.join(p.skills, 'nacos-config/SKILL.md')), false);
   assert.deepEqual(await p.script('workflow/scripts/resolve.mjs', ['tools', tool.id]), details);
   await exec('git', ['init', '-q', '-b', 'main'], { cwd: p.root });
   await exec('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '--allow-empty', '-qm', 'baseline'], { cwd: p.root });
   const { loadRunner } = await import(pathToFileURL(path.join(p.skills, 'workflow/core/index.mjs')));
   const plain = await loadRunner(p.root);
   assert.ok(!plain.definitions()[0].nodes[0].shared.includes('core.nacos'));
-  const extension = p.onDisk('workflow-run/assembly.mjs');
-  fs.mkdirSync(path.dirname(extension), { recursive: true });
-  fs.copyFileSync(path.join(repo, 'examples/query-tools/assembly.mjs'), extension);
+  const mounts = fs.readFileSync(path.join(repo, 'examples/query-tools/assembly.mjs'), 'utf8');
+  fs.writeFileSync(extension, mounts + publish);
   const runner = await loadRunner(p.root);
   for (const flow of runner.definitions()) for (const node of flow.nodes) {
     assert.equal(node.shared.includes('node.nacos'), flow.id === 'bug' && node.key === 'B2');
@@ -88,10 +92,21 @@ test('Nacos 试验：独立安装和真实 CLI 查询，显式挂载后按 B2 �
   const q = { conn: 'test', dataId: 'flags.json', key: 'pay.enabled' };
   const both = await reproduce(runner, { nacosFlag: q });
   assert.equal(both.pending.data.nacosFlag.values[q.key], false);
-  const policyFile = p.onDisk('workflow-run/capabilities.json');
-  fs.writeFileSync(policyFile, JSON.stringify({ 'nacos-config': { standalone: { visibleToAgent: false } } }));
-  await p.install('nacos-config', noDoc);
+  assert.deepEqual(both.pending.capabilities, []);
+  const current = runner.context(both.id);
+  assert.equal(current.node, 'B2');
+  assert.equal(current.step, 'diagnose');
+  assert.deepEqual(current.pending, both.pending);
+  assert.equal(Object.hasOwn(current, 'visits'), false);
+  assert.deepEqual(JSON.parse((await p.cli(['flow', 'context', '--id', both.id])).stdout), current);
+  const input = p.onDisk('source.json');
+  fs.writeFileSync(input, JSON.stringify({ source: { text: '核对订单开关' } }));
+  const compact = JSON.parse((await p.cli(['flow', 'start', '--workflow', 'bug', '--context-only', '--input', input])).stdout);
+  assert.deepEqual(compact, runner.context(compact.id));
+  assert.ok(compact.pending.prompt);
+  fs.writeFileSync(extension, mounts);
   assert.deepEqual(await directory(), []);
+  await assert.rejects(() => publicTools('nacos-config', '--input', queryFile), /没有公开/);
   await assert.rejects(() => publicTools('nacos-config'), /没有公开的独立工具 nacos-config/);
   assert.equal(fs.existsSync(path.join(p.skills, 'nacos-config/SKILL.md')), false);
   assert.doesNotMatch(fs.readFileSync(path.join(p.skills, 'workflow/SKILL.md'), 'utf8'), /nacos-config/);
@@ -118,14 +133,48 @@ test('Nacos 试验：独立安装和真实 CLI 查询，显式挂载后按 B2 �
   assert.equal(requests.length, 4);
   assert.ok(requests.every(url => url.searchParams.get('tenant') === 'orders' && url.searchParams.get('dataId') === 'flags.json'));
   assert.ok(!JSON.stringify(state).includes('secret-fixture'));
-  fs.writeFileSync(policyFile, '{}');
-  await p.cli(['upgrade'], withLocalDocNexus());
+  fs.writeFileSync(extension, mounts + publish);
   assert.deepEqual((await directory()).map(t => t.id), ['nacos-config']);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(p.skills, 'nacos-config/config.json'))), config);
-  // 切成仅供挂载的单元。即使磁盘还留着之前发布的 Skill，目录也应尊重代码声明。
-  const module = path.join(p.skills, 'nacos-config/capability.mjs');
-  fs.renameSync(module, path.join(p.skills, 'nacos-config/read.mjs'));
-  fs.writeFileSync(module, "export { default } from './read.mjs';\nexport const standalone = { supported: false };");
+
+  // 使用实际宿主 CLI 和本地 HTTP 服务，访问次数覆盖授权、重试及跨节点重放。
+  fs.writeFileSync(extension, mounts);
+  const callsBefore = requests.length;
+  const hostCall = (waiting, ...extra) => p.cli(['flow', 'call', '--id', waiting.id, '--request', waiting.pending.id,
+    '--name', 'node.nacos', '--input', queryFile, ...extra]).then(result => JSON.parse(result.stdout));
+  const unlisted = await reproduce(await loadRunner(p.root));
+  await assert.rejects(hostCall(unlisted), /作用域不可见/);
+  assert.equal(requests.length, callsBefore);
+  fs.writeFileSync(extension, mounts.replace('return core;', "b2.steps.find(step => step.id === 'diagnose').uses = ['node.nacos']; return core;"));
+  assert.deepEqual(await directory(), []);
+  const authorized = await loadRunner(p.root);
+  const waiting = await reproduce(authorized);
+  const [lookup, repeated] = await Promise.all([hostCall(waiting), hostCall(waiting)]);
+  assert.deepEqual(lookup, repeated);
+  assert.deepEqual(lookup.outputs.result.values, direct.values);
+  assert.equal(requests.length, callsBefore + 1);
+  const context = authorized.context(waiting.id);
+  assert.equal(context.pending.id, waiting.pending.id);
+  assert.deepEqual(context.pending.calls, [lookup]);
+  const fresh = await hostCall(waiting, '--call-id', 'refresh-1');
+  assert.notEqual(fresh.operationId, lookup.operationId);
+  const next = await reply(authorized, waiting, { cause: '远程开关关闭', scope: '下单', evidence: 'flags.json' });
+  assert.equal(next.visits.at(-1).key, 'B3');
+  await assert.rejects(hostCall(waiting), /当前宿主待办/);
+  assert.equal(requests.length, callsBefore + 2);
+
+  // 同节点的消费步骤尝试重新查询时，独立发布也不能赋予步骤调用权限。
+  fs.writeFileSync(extension, (mounts + publish).replace('return core;', `
+    const diagnose = b2.steps.find(step => step.id === 'diagnose');
+    diagnose.use.run = async ctx => ctx.call('node.nacos', { request: { dataId: 'flags.json' } });
+    return core;`));
+  const denied = await reproduce(await loadRunner(p.root), { nacosFlag: q });
+  assert.equal(denied.status, 'blocked');
+  assert.match(denied.reason, /作用域不可见.*node.nacos/);
+  assert.deepEqual(denied.visits.at(-1).steps.diagnose.children, []);
+  fs.unlinkSync(path.join(p.skills, 'nacos-config/standalone.mjs'));
+  await assert.rejects(() => loadRunner(p.root), /缺少 standalone.mjs/);
+  fs.writeFileSync(extension, mounts);
   assert.deepEqual(await directory(), []);
   const mounted = await reproduce(await loadRunner(p.root), { nacosFlag: q });
   assert.equal(mounted.visits.at(-1).steps.nacosFlag.children[0].name, 'node.nacos');
@@ -152,7 +201,7 @@ test('代码图谱独立 CLI 与 F2 使用同一份源码查询，循环重新�
   const p = project(t);
   await p.install('code-graph');
   assert.equal(fs.existsSync(p.onDisk('.docnexus')), false);
-  assert.equal(fs.existsSync(path.join(p.skills, 'workflow')), false);
+  assert.equal(fs.existsSync(path.join(p.skills, 'workflow/SKILL.md')), true);
   await assert.rejects(p.script('code-graph/scripts/cg.mjs', ['tables']), error =>
     error.code === 1 && JSON.parse(error.stdout).error === 'query_failed');
   await exec('git', ['init', '-q', '-b', 'main'], { cwd: p.root });
@@ -183,7 +232,7 @@ test('数据库仅装、只读查询与 B2 证据，写入请求被拒绝', { sk
   const p = project(t);
   await p.install('database-query');
   assert.equal(fs.existsSync(p.onDisk('.docnexus')), false);
-  assert.equal(fs.existsSync(path.join(p.skills, 'workflow')), false);
+  assert.equal(fs.existsSync(path.join(p.skills, 'workflow/SKILL.md')), true);
   const config = { default_connection: 'dev', connections: { dev: { driver: 'mysql', host: 'localhost', user: 'test', database: 'orders', password_env: 'QUERY_UNIT_TEST_PWD' } } };
   fs.writeFileSync(path.join(p.skills, 'database-query/config.json'), JSON.stringify(config));
   const bin = p.onDisk('clients');
@@ -232,33 +281,57 @@ for(const row of rows) console.log(Object.values(row).join('\\t'));
   assert.match(denied.reason, /只读/);
 });
 
-test('可见性覆盖作用于所有已管理拷贝，子集安装可收起和恢复入口；非法声明在改动前失败', async t => {
+test('子集升级收起各宿主旧入口、保留手改备份和配置；发布清单即时生效', async t => {
   const p = project(t);
   const names = ['nacos-config', 'database-query', 'code-graph'];
   await p.cli(['--copy', '--envs', 'claude,qwen', '--skills', names.join(','), '--yes', '--skip-db']);
   const listed = () => p.cli(['tools']).then(result => JSON.parse(result.stdout).map(tool => tool.id));
-  assert.deepEqual(await listed(), [...names].sort());
-  const policy = p.onDisk('workflow-run/capabilities.json');
-  fs.mkdirSync(path.dirname(policy), { recursive: true });
-  const bases = ['.claude/skills', '.qwen/skills'];
-  const file = (base, name, local) => path.join(p.root, base, name, local);
-  fs.writeFileSync(file(bases[1], 'nacos-config', 'config.json'), '{"connections":{}}');
-  fs.appendFileSync(file(bases[1], 'nacos-config', 'SKILL.md'), '\n自定义说明\n');
-  fs.writeFileSync(policy, JSON.stringify({ 'nacos-config': { standalone: { visibleToAgent: 'false' } } }));
-  await assert.rejects(p.cli(['--copy', '--envs', 'claude', '--skills', 'code-graph', '--yes']), /visibleToAgent/);
-  assert.ok(fs.existsSync(file(bases[0], 'nacos-config', 'SKILL.md')));
-  fs.writeFileSync(policy, JSON.stringify(Object.fromEntries(names.map(id => [id, { standalone: { visibleToAgent: false } }]))));
-  await p.cli(['--copy', '--envs', 'claude', '--skills', 'code-graph', '--yes']);
   assert.deepEqual(await listed(), []);
+  const assembly = p.onDisk('workflow-run/assembly.mjs');
+  fs.mkdirSync(path.dirname(assembly), { recursive: true });
+  fs.writeFileSync(assembly, 'export const standalone = ' + JSON.stringify(names));
+  assert.deepEqual(await listed(), [...names].sort());
+  const bases = ['.claude/skills', '.qwen/skills'];
+  const file = (base, ...parts) => path.join(p.root, base, ...parts);
+  for (const base of bases) {
+    const manifest = file(base, '.workflow-run.json');
+    const previous = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+    previous.skills['nacos-config'].files['SKILL.md'] = 'old-hash';
+    previous.skills['nacos-config'].standalone = { visibleToAgent: true };
+    fs.writeFileSync(file(base, 'nacos-config', 'SKILL.md'), '自定义说明');
+    fs.writeFileSync(manifest, JSON.stringify(previous));
+  }
+  fs.writeFileSync(file(bases[1], 'nacos-config', 'config.json'), '{"connections":{}}');
+  const policy = p.onDisk('workflow-run/capabilities.json');
+  fs.writeFileSync(policy, '{}');
+  const upgradeSubset = () => p.cli(['--copy', '--envs', 'claude', '--skills', 'code-graph', '--yes']);
+  await assert.rejects(upgradeSubset, /capabilities.json.*assembly.mjs/);
+  assert.ok(fs.existsSync(file(bases[0], 'nacos-config', 'SKILL.md')));
+  fs.unlinkSync(policy);
+  await upgradeSubset();
   for (const base of bases) for (const id of names) {
-    assert.ok(!fs.existsSync(file(base, id, 'SKILL.md')));
+    assert.equal(fs.existsSync(file(base, id, 'SKILL.md')), false);
     assert.ok(fs.existsSync(file(base, id, 'capability.mjs')));
   }
   assert.equal(fs.readFileSync(file(bases[1], 'nacos-config', 'config.json'), 'utf8'), '{"connections":{}}');
   const backups = p.onDisk('workflow-run/tmp/upgrade-backup');
-  assert.ok(fs.readdirSync(backups).some(stamp => fs.readFileSync(path.join(backups, stamp, bases[1], 'nacos-config/SKILL.md'), 'utf8').includes('自定义说明')));
-  fs.writeFileSync(policy, '{}');
-  await p.cli(['upgrade']);
-  assert.deepEqual(await listed(), [...names].sort());
-  for (const base of bases) for (const id of names) assert.ok(fs.existsSync(file(base, id, 'SKILL.md')));
+  assert.ok(fs.readdirSync(backups).some(stamp => fs.readFileSync(path.join(backups, stamp, bases[1], 'nacos-config/SKILL.md'), 'utf8') === '自定义说明'));
+  fs.writeFileSync(assembly, 'export const standalone = []');
+  assert.deepEqual(await listed(), []);
+});
+
+test('旧宿主仅链接了查询单元时，从另一环境升级也接上 workflow 入口', {skip: process.platform === 'win32'}, async t => {
+  const p = project(t);
+  const base = p.onDisk('.claude/skills');
+  await p.cli(['--envs', 'claude', '--skills', 'nacos-config', '--yes', '--skip-db']);
+  fs.unlinkSync(path.join(base, 'workflow'));
+  const manifestFile = path.join(p.skills, '.workflow-run.json');
+  const manifest = JSON.parse(fs.readFileSync(manifestFile));
+  delete manifest.skills.workflow;
+  fs.rmSync(path.join(p.skills, 'workflow'), { recursive: true });
+  manifest.skills['nacos-config'].standalone = {visibleToAgent: true};
+  fs.writeFileSync(manifestFile, JSON.stringify(manifest));
+  await p.install('code-graph');
+  assert.ok(fs.existsSync(path.join(base, 'workflow/SKILL.md')));
+  assert.equal(fs.existsSync(path.join(base, 'nacos-config/SKILL.md')), false);
 });

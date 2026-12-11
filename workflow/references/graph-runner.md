@@ -9,6 +9,7 @@ workflow-run flow definitions
 workflow-run flow start --workflow feature --input request.json
 workflow-run flow list
 workflow-run flow show --id <runId>
+workflow-run flow call --id <runId> --request <requestId> --name node.nacos --input query.json
 workflow-run flow reply --id <runId> --request <requestId> --input reply.json
 workflow-run flow continue --id <runId>
 workflow-run flow retry --id <runId> --step <stepId>
@@ -92,7 +93,7 @@ export default core => ({
 | 挂载 | 调用规则 |
 | --- | --- |
 | `core.workflows`、`workflow.nodes`、`node.steps` | 按流程标识启动，从 `entry` 进入节点。步骤按数据依赖 `from`、先后关系 `after`、就绪优先级 `order` 调度 |
-| `core.shared`、`workflow.shared`、`node.shared` | 统一使用 `{ id, use }`。步骤可以 `await context.call('core.knowledge', { query })`。结果返回调用方。可选的 `uses` 在装配时检查可见性 |
+| `core.shared`、`workflow.shared`、`node.shared` | 统一使用 `{ id, use }`。步骤可以 `await context.call('core.knowledge', { query })`。结果返回调用方。`uses` 显式授权，省略时没有可调用的共享能力 |
 | `core.hooks`、`workflow.hooks` | 通过 `on: 'run.start'` 或 `on: 'node.enter'` 自动调度 |
 | `workflow.transitions` | 以 `{ id, from, to, when? }` 声明出口，`to: '$end'` 表示完成。允许多个出口、回边和自环。多个条件同时满足时停在当前节点。返工边另声明 `on: 'rework'` 和证据条件 |
 
@@ -112,4 +113,15 @@ export default core => ({
 
 省略 `nacosFlag` 时 B2 跳过查询。提供它时，运行记录的 `visits[].steps.nacosFlag.children` 给出 `node.nacos` 操作和结果，`diagnose` 收到相同的证据。修复连接后运行 `flow retry --id <运行ID>` 可重试。另一个 `examples/query-tools/investigation.mjs` 示例注册 `core.database` 和功能开发的 `workflow.codeGraph`。缺陷流程可传 `databaseQuery: { "conn": "test", "tables": ["orders"], "indexes": true }`，功能开发可传 `codeQuery: { "command": "tables", "table": "orders" }`。
 
-独立工具入口及指引用 `resolve.mjs tools` 查看。更改 `workflow-run/capabilities.json` 中某单元的 `standalone.visibleToAgent` 后执行安装或升级。`supported: false` 的单元可按名加载并挂载，尝试公开该单元会在安装或装配时收到配置错误。
+项目在 `workflow-run/assembly.mjs` 中具名导出 `standalone` 数组发布独立工具。通过 `resolve.mjs tools [单元名]` 按需发现和读取指引，使用 `tools <单元名> --input <JSON文件或->` 独立调用。发布与流程内的 `uses` 单独配置。
+
+宿主启动、答复、继续、重试及核对时加 `--context-only` 获取当前上下文。续接时用 `flow.mjs context --id <runId>` 读取当前节点、步骤、待办和本步骤可用的能力。宿主只加载 `pending.capabilities` 列出的指引。步骤调用 `ctx.call(name, inputs)`，子调用和恢复继续受该步骤授权范围约束。
+
+
+### 宿主在待办内调用共享能力
+
+收到 `waiting_host` 后，从 `flow context --id <runId>` 读取 `pending.id` 和 `pending.capabilities`。用当前待办列出的限定名和命名输入执行查询。例如，B2 的 `diagnose` 若声明了 `uses: ['node.nacos']`，可将 `{"request":{"conn":"test","dataId":"flags.json","key":"pay.enabled"}}` 写入 `query.json` 后使用上面的 `flow call`。该能力可只在 B2 挂载。
+
+成功时返回 `operationId` 和 `outputs`，原待办的 `pending.calls` 中也可查看结果。查询若有子待办，命令返回当前 `pending`，按其接收方完成答复后，运行器恢复原待办。宿主使用原 `requestId` 交回步骤答复，流程继续推进。
+
+同一待办内，相同能力和 JSON 输入复用同一操作（对象字段顺序无关）。如需重新读取，传入新的 `--call-id <id>`。使用同一显式标识重试需传入相同的能力和输入。查询失败时错误保存在这份待办中，可以提交新的查询或按步骤契约答复。进程中断时使用 `continue` 恢复；结果不明的外部操作按 `reconcile` 协议核对。并发的调用与答复逐一取得执行权，取得后再次检查待办、授权以及可选的 `--expect-revision`。

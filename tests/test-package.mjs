@@ -59,7 +59,7 @@ test('npm 发布包：安装 CLI、全部 skills、执行已安装脚本、卸�
   npm(['exec', '--offline', '--', 'workflow-run', '--envs', 'codex', '--copy', '--yes', '--skip-db']);
   for (const skill of loadSkills(REPO)) {
     const dir = path.join(root, '.agents', 'skills', skill.name);
-    assert.ok(fs.existsSync(path.join(dir, 'SKILL.md')), skill.name);
+    assert.equal(fs.existsSync(path.join(dir, 'SKILL.md')), !skill.capability, skill.name);
     for (const shared of skill.shared) assert.ok(fs.existsSync(path.join(dir, 'references', shared)), `${skill.name}/${shared}`);
   }
   const status = JSON.parse(run(process.execPath, [path.join(root, '.agents/skills/workflow/scripts/resolve.mjs'), '--root', root, 'status']));
@@ -75,6 +75,7 @@ test('npm 发布包：安装 CLI、全部 skills、执行已安装脚本、卸�
 
   const workflow = await import(pathToFileURL(path.join(root, '.agents/skills/workflow/core/index.mjs')));
   const core = workflow.createWorkflow({ root });
+  fs.writeFileSync(path.join(root, 'workflow-run/assembly.mjs'), "export const standalone = ['code-graph', 'database-query', 'nacos-config'];");
   const units = JSON.parse(run(process.execPath, [path.join(root, '.agents/skills/workflow/scripts/resolve.mjs'), 'tools']));
   assert.deepEqual(units.map(u => u.id), ['code-graph', 'database-query', 'nacos-config']);
   const detail = JSON.parse(run(process.execPath, [cli, 'tools', 'nacos-config']));

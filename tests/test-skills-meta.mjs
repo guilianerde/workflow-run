@@ -9,18 +9,19 @@ import { loadSkills, deriveMeta, validCategory, TEMPLATE_CATEGORY } from '../bin
 const REPO = fileURLToPath(new URL('..', import.meta.url));
 const skills = loadSkills(REPO);
 const meta = deriveMeta(skills);
+const hostSkills = skills.filter(s => !s.capability);
 const read = (f) => fs.readFileSync(path.join(REPO, f), 'utf8');
 
 test('每个 skill 有 SKILL.md.tpl，frontmatter name 与目录名一致', () => {
   assert.ok(skills.length >= 7);
-  for (const s of skills) {
+  for (const s of hostSkills) {
     const md = read(`${s.name}/SKILL.md.tpl`);
     assert.match(md, new RegExp(`^---\\r?\\nname: ${s.name}\\r?\\n`), s.name);
   }
 });
 
 test('description 不超过 1024 字符（Agent Skills 规范上限，超出的环境会拒绝加载或截断）', () => {
-  for (const s of skills) {
+  for (const s of hostSkills) {
     const d = /^description: "([^"]*)"/m.exec(read(`${s.name}/SKILL.md.tpl`))?.[1];
     assert.ok(d, `${s.name}：缺少 description`);
     assert.ok(d.length <= 1024, `${s.name}：description ${d.length} 字符`);
@@ -130,13 +131,19 @@ test('shared 声明的文件都存在，且每个共享文件至少被一个 ski
   for (const s of skills) for (const f of s.shared) assert.ok(!fs.existsSync(path.join(REPO, s.name, 'references', f)), `${s.name}/references/${f} 与共享文件重名`);
 });
 
-test('docnexus 分类：名称合法；会写入 DocNexus 的 skill 都声明分类，并在 SKILL.md 里经 resolve.mjs category 取用', () => {
-  for (const s of skills) {
-    const md = read(`${s.name}/SKILL.md.tpl`);
+function skillGuidance(name) {
+  const entry = read(`${name}/SKILL.md.tpl`);
+  const references = [...entry.matchAll(/\]\((references\/[\w.-]+\.md)(?:#[^)]*)?\)/g)];
+  return [entry, ...references.map(([, ref]) => read(`${name}/${ref}`))].join('\n');
+}
+
+test('docnexus 分类名称合法，写入指引按声明经 resolve.mjs category 取用', () => {
+  for (const s of hostSkills) {
+    const md = skillGuidance(s.name);
     if (s.docnexus) {
       assert.ok(validCategory(s.docnexus.category), `${s.name}: ${s.docnexus.category}`);
       assert.ok(s.docnexus.reason, s.name);
-      assert.ok(md.includes(`resolve.mjs category ${s.name}`), `${s.name} 声明了分类但 SKILL.md 没有取用`);
+      assert.ok(md.includes(`resolve.mjs category ${s.name}`), `${s.name} 声明了分类但指引没有取用`);
     } else if (s.name !== 'workflow') {
       // workflow 只写模板（固定 doc-template）
       assert.doesNotMatch(md, /capture 流程/, `${s.name} 会写入 DocNexus，需在 skill.json 声明 docnexus.category`);
@@ -146,18 +153,18 @@ test('docnexus 分类：名称合法；会写入 DocNexus 的 skill 都声明分
   for (const bad of ['', ' x', 'x ', 'a\nb', 'x'.repeat(81)]) assert.ok(!validCategory(bad), JSON.stringify(bad));
 });
 
-test('docnexus.readFrom：只引用已声明分类的 skill，且 SKILL.md 经 knowledge.mjs 取用', () => {
+test('docnexus.readFrom 只引用已声明分类的 skill，读取指引经 knowledge.mjs 取用', () => {
   const byName = new Map(skills.map((s) => [s.name, s]));
-  for (const s of skills) {
+  for (const s of hostSkills) {
     const from = s.docnexus?.readFrom ?? [];
     for (const n of from) assert.ok(byName.get(n)?.docnexus?.category, `${s.name} readFrom ${n}：该 skill 不存在或没有声明分类`);
-    const md = read(`${s.name}/SKILL.md.tpl`);
-    assert.equal(md.includes(`knowledge.mjs ${s.name}`), from.length > 0, `${s.name}：readFrom 与 SKILL.md 中的 knowledge.mjs 调用不一致`);
+    const md = skillGuidance(s.name);
+    assert.equal(md.includes(`knowledge.mjs ${s.name}`), from.length > 0, `${s.name}：readFrom 与指引中的 knowledge.mjs 调用不一致`);
   }
 });
 
 test('引用的 <skills>/<skill>/references|scripts 路径都存在；跨 skill 引用指向文件而不是「某 skill 的某一节」', () => {
-  const docs = skills.flatMap((s) => [`${s.name}/SKILL.md.tpl`, ...(fs.existsSync(path.join(REPO, s.name, 'references')) ? fs.readdirSync(path.join(REPO, s.name, 'references')).filter((f) => f.endsWith('.md')).map((f) => `${s.name}/references/${f}`) : [])]);
+  const docs = skills.flatMap((s) => [...(s.capability ? [] : [`${s.name}/SKILL.md.tpl`]), ...(fs.existsSync(path.join(REPO, s.name, 'references')) ? fs.readdirSync(path.join(REPO, s.name, 'references')).filter((f) => f.endsWith('.md')).map((f) => `${s.name}/references/${f}`) : [])]);
   docs.push(...fs.readdirSync(path.join(REPO, 'shared')).map((f) => `shared/${f}`));
   for (const d of docs) {
     const text = read(d);

@@ -112,6 +112,7 @@ test('画像空字段与能力探测不输出凭据', () => {
   p = resolve('profile').out;
   assert.equal(p.complete, true);
   assert.ok(p.empty.includes('deploy.regions') && !p.empty.includes('deploy.platform'));
+  put('workflow-run/assembly.mjs', "export const standalone = ['database-query'];");
   put('.agents/skills/database-query/config.json', JSON.stringify({ default_connection: 'dev', connections: { dev: { driver: 'mysql', host: 'h', user: 'u', password: 'TOPSECRET' }, rw: { readonly: false, password_env: 'X' } } }));
   const r = spawnSync(process.execPath, [path.join(root, '.agents/skills/workflow/scripts/resolve.mjs'), 'status'], { cwd: root, encoding: 'utf8' });
   assert.doesNotMatch(r.stdout, /TOPSECRET|"host"|"user"/);

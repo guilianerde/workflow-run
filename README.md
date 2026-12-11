@@ -81,7 +81,7 @@ npx @rowansenne/workflow-run@latest flow show --id "<运行ID>"
 
 项目可在 `workflow-run/assembly.mjs` 中调整流程、节点和步骤，并将查询能力挂载到核心、流程或节点。查询步骤可以按输入条件执行，将结果作为当轮诊断或验收的依据。[Nacos 节点示例](examples/query-tools/assembly.mjs) · [数据库与代码图谱示例](examples/query-tools/investigation.mjs)
 
-在 `workflow-run/capabilities.json` 中将某个工具的 `standalone.visibleToAgent` 设为 `false`，安装或升级后即可隐藏宿主独立入口，已声明的共享挂载仍可调用。`workflow-run tools` 列出项目公开的工具，`workflow-run tools nacos-config` 读取 Nacos 的调用指引，单独选装 Nacos 也可使用。[独立入口配置](docs/installation.md#单独安装查询能力和切换独立入口)
+查询能力通过 workflow 统一发现和调用。项目在 `workflow-run/assembly.mjs` 里具名导出 `standalone` 名称数组，默认空。用 `workflow-run tools` 查看已发布工具，`workflow-run tools nacos-config --input request.json` 调用。流程内按步骤的 `uses` 授权。[独立入口配置与迁移](docs/installation.md#单独安装查询能力和切换独立入口)
 
 ## 常用维护命令
 

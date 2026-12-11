@@ -52,7 +52,7 @@ CodeGraph 是可选增强；未安装时用 diff 精读和代码搜索完成影�
 | 事实 | 来源 |
 |---|---|
 | 需求背景 | 优先引用查询返回的需求文档的目标、范围与已确认决定，按需用已确认的业务澄清补充；外部 PRD 用 `prd_context` 并标来源；都没有写「待补充」 |
-| 影响范围 | 各层命中的模块 / 包名；代码图谱可用时补上 `cg.mjs impact --diff <main>...<dev>` 的受影响入口与模块（见 `<skills>/code-graph/SKILL.md`） |
+| 影响范围 | 各层命中的模块 / 包名；代码图谱可用时补上 `cg.mjs impact --diff <main>...<dev>` 的受影响入口与模块（见 `<skills>/code-graph/references/standalone.md`） |
 | 详细方案 | Service 变更；用 `plan.md` 补已落地的设计理由、技术取舍和兼容策略，用 `delivery.md` 补最终结果或缺陷根因；有 PRD 时补业务语义并标注来源 |
 | 接口 / 消息协议 / 字段变更 | 接口与消息层、DTO / VO |
 | 涉及服务 | git remote + 项目结构 + `profile.deploy` |

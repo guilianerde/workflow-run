@@ -14,14 +14,14 @@
 
 ## 能力单元与其他未挂载能力
 
-每个查询单元在自己的目录内维护查询实现、独立 CLI 和挂载模块。`capability.mjs` 必须具名导出 `standalone`。仅供挂载时写 `{ supported: false }`。支持独立调用时写 `supported: true`、布尔值 `visibleToAgent`、用途 `intent` 和单元内的指引路径 `guide`。旧清单的显式入口声明仍可使用。安装和加载项目装配都校验声明。运行 `resolve.mjs tools` 可查询项目公开的目录。`shared` 决定按名调用的层级和可见范围，`steps` 和节点验收决定何时必须取得结果。“其他未挂载能力”指独立入口的用法，同一单元可以同时接受共享调用。
+查询单元在固定的 `capability.mjs` 中导出执行模块，可选的 `standalone.mjs` 提供用途和指引。项目在 `workflow-run/assembly.mjs` 具名导出独立发布清单 `standalone`。流程内由 `shared` 挂载提供候选能力，只有步骤 `uses` 中的名称可以调用。当前宿主待办通过 `pending.capabilities` 返回同一集合。
 
 ## 两条执行路径
 
 | 请求 | 调用路径 | 状态归属 |
 |---|---|---|
 | 开发、正式审查、技术 / 上线方案 | 宿主 → 流程 skill → workflow/scripts → workflow/lib；按需调用能力型 skills 或 DocNexus | 正式需求产物与 meta.json；按执行协议记录 runs |
-| 读取 Nacos 参数 | 宿主 → nacos-config → config.mjs → 所选 Nacos 配置接口 | 默认仅返回脱敏快照，不绑定需求、不创建运行、不落盘原文 |
+| 读取 Nacos 参数 | 宿主 → workflow 工具目录 → 已发布的 nacos-config → 所选 Nacos 配置接口 | 默认仅返回脱敏快照，不绑定需求、不创建运行、不落盘原文 |
 
 流程代码可按名调用挂载模块并记录当轮子操作。Agent 也可使用独立入口提交调查材料。B2 的 Nacos 示范装配将查询直接交给根因分析并校验当轮证据。
 

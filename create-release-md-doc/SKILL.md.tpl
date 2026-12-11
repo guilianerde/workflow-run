@@ -53,7 +53,7 @@ description: "Generate a Markdown release/deployment plan (上线方案) from th
 | 上线服务 / 改动范围 | git remote + 项目结构 + 改动范围 + `profile.deploy` |
 | 中间件上线（DDL / 配置 / 依赖） | DDL、实体、配置、构建文件；对照交付的配置清单和未执行 SQL，按需补方案里已落实的迁移约束；数据评审类章节仅 `profile.data_review` 为 true 时输出 |
 | 灰度方案 | 有 PRD 时取 `prd_context.grayRelease`；否则写「待人工补充」 |
-| 上线后验证 | 接口层 / 经核对的 `tech_context`、需求 AC、交付未验证项、审查覆盖缺口；有 PRD 时追加业务场景；代码图谱可用时用 `cg.mjs impact --diff <main>...<dev>` 的 `entry_points` 补全要回归的接口 / 消费者 / 定时任务，`sql` / `config_keys` 对照中间件上线（见 `<skills>/code-graph/SKILL.md`） |
+| 上线后验证 | 接口层 / 经核对的 `tech_context`、需求 AC、交付未验证项、审查覆盖缺口；有 PRD 时追加业务场景；代码图谱可用时用 `cg.mjs impact --diff <main>...<dev>` 的 `entry_points` 补全要回归的接口 / 消费者 / 定时任务，`sql` / `config_keys` 对照中间件上线（见 `<skills>/code-graph/references/standalone.md`） |
 | 监控 | 变更类名 / 方法名 + 定时任务 + topic |
 | 回滚 / 止损 | DDL / 配置 / 服务回滚推断，按需纳入方案中的兼容约束和交付时仍存在的审查风险；有 PRD 时追加对齐缺口 |
 

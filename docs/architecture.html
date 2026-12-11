@@ -1902,7 +1902,7 @@
             </tbody>
           </table>
         </div>
-        <p class="note"><strong>能力单元不是“另一个 Skill”：</strong>数据库、代码图谱和 Nacos 各自维护查询实现、独立 CLI、<code>standalone</code> 声明和 <code>capability.mjs</code> 挂载模块。关闭独立入口只影响代理直接访问，已声明的共享调用仍使用同一实现；<code>standalone.visibleToAgent</code> 可在项目中调整。</p>
+        <p class="note"><strong>能力单元不是“另一个 Skill”：</strong>数据库、代码图谱和 Nacos 提供统一的 <code>capability.mjs</code> 执行模块，可选的 <code>standalone.mjs</code> 提供独立入口指引。项目装配的 <code>standalone</code> 数组决定流程外的发布项，步骤的 <code>uses</code> 决定流程内可调用的能力。</p>
       </section>
 
       <section class="section" id="integrations" aria-labelledby="integrations-title">

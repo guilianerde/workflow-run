@@ -20,7 +20,7 @@ export function upgradeOptions(o) {
   if (!envs) fail('安装清单里没有记录环境，请用 init --envs <列表> 重装。');
   // 只升级装过的 skill（--skills 子集安装时清单里只有这些）
   const skills = Object.keys(m.skills ?? {}).filter(s => SKILLS.includes(s) &&
-    !(s === 'workflow' && m.skills.workflow.runtimeOnly && m.skills.devq)).join(',');
+    !(s === 'workflow' && m.skills.workflow.runtimeOnly)).join(',');
   return { ...o, cmd: 'init', upgrading: true, envs, copy: m.mode === 'copy', yes: true, skipDb: true, skills: o.skills || skills };
 }
 
@@ -92,7 +92,7 @@ export function doctor(root, offline) {
     const r = spawnSync(process.execPath, [resolveJs, '--root', root, 'status'], { encoding: 'utf8' });
     try { st = JSON.parse(r.stdout); } catch { bad(`resolve.mjs status 执行失败：${(r.stderr || '').trim().split('\n')[0]}`); }
   } else if (fullWorkflow) bad('缺少 workflow/scripts/resolve.mjs：运行 npx @rowansenne/workflow-run upgrade');
-  else if (workflowBase) ok('devQ 使用公共运行器，DocNexus 按需接入');
+  else if (workflowBase) ok('使用公共运行器，DocNexus 按需接入');
   if (st) {
     if (st.profile.ok) ok('项目画像已填写'); else meh(`项目画像未完成（空字段：${st.profile.empty.join('、')}）：运行 /workflow profile`);
     // 开发环境配置：配过才查，逐个字段核对路径在本机是否存在（画像可能抄的是别人的机器）
@@ -123,17 +123,16 @@ export function doctor(root, offline) {
     // workflow-run/templates/ 已不再生效：模板定制只放 DocNexus
     for (const f of st.docnexus.stale_project_templates ?? []) meh(st.docnexus.ok ? `${f} 已不再生效：确认已导入 DocNexus 知识库后删除` : `${f} 已不再生效（模板定制只放 DocNexus）：重跑 npx @rowansenne/workflow-run 并加 --with-docnexus 接入后导入知识库，再删除`);
     for (const t of st.templates_to_create ?? []) console.log(`    --  ${t.skill} 的模板 ${t.id} 还没有创建（不随 skills 提供）：第一次生成文档时会请你给一份样例文档来创建，保存到 ${t.expected}`);
-    if (st.codegraph?.ok) ok(`CodeGraph 已接入（codegraph ${codegraphVersion(root)}，索引在 .codegraph/）`);
-    else if (st.codegraph?.indexed) meh('有 .codegraph/ 索引但找不到 codegraph 命令：npm i -g @colbymchenry/codegraph，或重跑 npx @rowansenne/workflow-run 并加 --with-codegraph');
-    else if (st.codegraph?.cli) console.log('    --  已装 codegraph，但本项目没有建索引（可选：在项目根运行 codegraph init）');
-    else console.log('    --  CodeGraph 未接入（可选）');
     if (st.database && !st.database.ok) console.log('    --  数据库未配置（可选）');
   }
 
   const graphBase = baseFor('code-graph');
-  if (!st && graphBase) {
-    const graph = codegraphStatus(root, graphBase);
-    ok(graph.ok ? 'CodeGraph 索引查询可用' : '代码图谱可按源码查询，索引查询需库和索引');
+  if (graphBase) {
+    const graph = st?.codegraph ?? codegraphStatus(root, graphBase);
+    if (graph.ok) ok(`CodeGraph 已接入（codegraph ${codegraphVersion(root)}，索引在 .codegraph/）`);
+    else if (graph.indexed) meh('有 .codegraph/ 索引但索引查询不可用，请检查 CodeGraph CLI 与库');
+    else if (graph.cli) console.log('    --  已装 codegraph，但本项目没有建索引（可选：在项目根运行 codegraph init）');
+    else ok('代码图谱可按源码查询，索引查询需库和索引');
   }
   const nacosBase = baseFor('nacos-config');
   if (nacosBase) {

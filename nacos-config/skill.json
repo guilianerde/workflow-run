@@ -1,7 +1,7 @@
 {
   "name": "nacos-config",
   "order": 9,
-  "requires": [],
+  "requires": ["workflow"],
   "optional": [],
   "capability": {
     "module": "capability.mjs",

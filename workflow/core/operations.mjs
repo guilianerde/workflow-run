@@ -88,7 +88,12 @@ export async function execute(op, module, services, runtime, isShared = false) {
       throw error;
     }
   };
+  const capabilities = readonly(Object.entries(services).map(([name, service]) => ({
+    name, module: service.id, inputs: Object.keys(service.inputs), outputs: Object.keys(service.outputs),
+    ...runtime.guides.get(service.id),
+  })));
   const context = Object.freeze({
+    capabilities,
     root, workflowId: workflow.flow.id, runId: state.id, node: visit.key, visitId: visit.id,
     operationId: op.id, signal, runInputs: readonly(state.inputs), incoming: readonly(visit.incoming ?? null),
     startup: readonly(Object.fromEntries(Object.entries(state.start.steps).filter(([, s]) => s.status === 'ok').map(([name, s]) => [name, s.outputs]))),
@@ -117,6 +122,20 @@ export async function execute(op, module, services, runtime, isShared = false) {
       save();
     }
     if (op.status === 'waiting') {
+      // 宿主查询属于这份待办，不占用模块自身 ctx.call 的重放序号。
+      if (op.activeHostCall) {
+        const child = op.hostCalls.find(item => item.id === op.activeHostCall);
+        try {
+          await execute(child, services[child.name], visibleServices(services, child.name), runtime, true);
+        } catch (error) {
+          if (child.status !== 'failed' || error instanceof LostClaim) throw error;
+        }
+        delete op.activeHostCall;
+        state.pending = op.request;
+        state.status = 'waiting_host';
+        save();
+        throw new Suspended();
+      }
       if (!Object.hasOwn(op, 'answer')) throw new Suspended();
       op.continuation = { reply: op.answer, checkpoint: op.checkpoint, childIndex: op.children.length };
       delete op.answer;
@@ -153,7 +172,7 @@ export async function execute(op, module, services, runtime, isShared = false) {
       const { request } = result;
       if (!module.resume || !['user', 'host'].includes(request?.recipient) || !request.prompt) throw new Error(`${op.name} 返回无效待办`);
       op.status = 'waiting'; op.checkpoint = jsonValue(result.checkpoint ?? null);
-      op.request = { ...jsonValue(request), id: randomUUID(), operationId: op.id, visitId: visit.id, ...(module.reply ? { contract: port(module.reply).id } : {}) };
+      op.request = { ...jsonValue(request), id: randomUUID(), operationId: op.id, visitId: visit.id, capabilities, ...(module.reply ? { contract: port(module.reply).id } : {}) };
       (op.requestIds ??= []).push(op.request.id);
       state.pending = op.request; state.status = `waiting_${request.recipient}`;
       save();

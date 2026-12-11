@@ -2,6 +2,11 @@
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)。
 
+## 未发布
+
+- 宿主可用 `flow call` 在当前待办的授权范围内查询共享能力。同一提交复用结果，查询中的子待办完成后返回原步骤。
+- 查询能力使用 `capability.mjs` 复用执行契约，可选的 `standalone.mjs` 声明独立指引。将需要发布的单元列入项目装配的 `standalone` 数组，默认空；升级前须移走旧的 `workflow-run/capabilities.json`。流程内的步骤及嵌套调用受步骤 `uses` 限制。
+
 ## [2.2.1] - 2026-12-05
 
 ### 变更

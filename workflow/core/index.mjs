@@ -1,6 +1,5 @@
-import fs from 'node:fs';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { projectCapabilities } from '../lib/capability-units.mjs';
 import { createRunner } from './runner.mjs';
 import { copyDeclarations } from './assembly.mjs';
 import { builtins } from '../flows/index.mjs';
@@ -14,7 +13,7 @@ import {
   which as whichRequirement,
 } from '../lib/requirements.mjs';
 import { abortFinalization, finalizeArtifact, resumeFinalization } from '../lib/artifact-finalize.mjs';
-import { codeSnapshot, hash } from '../lib/code-snapshot.mjs';
+import { codeSnapshot } from '../lib/code-snapshot.mjs';
 import { WORKFLOW_ERROR_CODES, WorkflowError, toWorkflowError } from './errors.mjs';
 import {
   createCodeHandoff,
@@ -83,16 +82,22 @@ function normalizeRoot(root) {
 
 export async function loadRunner(root, supplied) {
   const projectRoot = normalizeRoot(root);
-  const units = await projectUnits(projectRoot);
-  const file = path.resolve(projectRoot, supplied ?? 'workflow-run/assembly.mjs');
-  if (!supplied && !fs.existsSync(file)) return createRunner({ root: projectRoot, core: builtins });
-  const digest = hash(fs.readFileSync(file));
-  const url = pathToFileURL(file);
-  url.searchParams.set('version', digest);
-  const loaded = (await import(url)).default;
-  const core = typeof loaded === 'function' ? await loaded(copyDeclarations(builtins), units) : loaded;
-  if (!core?.workflows) throw new Error('装配模块须默认导出核心定义或接收 builtins 的装配函数');
-  return createRunner({ root: projectRoot, core: { ...core, version: [core.version ?? null, digest] } });
+  const { units, declaration, digest } = await projectCapabilities(projectRoot, { assembly: supplied });
+  const assemble = declaration?.default;
+  if (declaration && assemble === undefined && !Object.hasOwn(declaration, 'standalone')) {
+    throw new Error('装配模块须默认导出核心定义、装配函数或具名导出 standalone');
+  }
+  let core = builtins;
+  if (assemble !== undefined) {
+    const definition = typeof assemble === 'function' ? await assemble(copyDeclarations(builtins), projectUnits(units)) : assemble;
+    if (!definition?.workflows) throw new Error('装配模块须提供工作流定义');
+    core = { ...definition, version: [definition.version ?? null, digest] };
+  }
+  const guides = new Map();
+  for (const { use, guide, intent } of units.values()) {
+    if (guide) guides.set(use.id, { intent, guide: path.relative(projectRoot, guide).split(path.sep).join('/') });
+  }
+  return createRunner({ root: projectRoot, core, guides });
 }
 
 export function createWorkflow({ root, documentPolicy, assembly = builtins } = {}) {

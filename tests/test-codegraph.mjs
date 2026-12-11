@@ -49,6 +49,8 @@ function setup({ installed = true } = {}) {
   const env = { ...process.env, PATH: [bin, path.dirname(process.execPath), '/usr/bin', '/bin'].join(path.delimiter), DO_NOT_TRACK: '' };
   const cli = (...a) => { const r = spawnSync(process.execPath, [path.join(REPO, 'bin/workflow-run.mjs'), '--project-root', root, ...a], { cwd: root, encoding: 'utf8', env }); return { status: r.status, log: `${r.stdout}\n${r.stderr}` }; };
   const calls = (f) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8').trim().split('\n') : []);
+  fs.mkdirSync(path.join(root, 'workflow-run'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'workflow-run/assembly.mjs'), "export const standalone = ['code-graph'];");
   const status = () => JSON.parse(spawnSync(process.execPath, [path.join(root, '.agents/skills/workflow/scripts/resolve.mjs'), 'status'], { cwd: root, encoding: 'utf8', env }).stdout).codegraph;
   // npm 调用日志里还有版本探测（-v）与必装组件 DocNexus 的安装；codegraph 相关断言只看全局安装
   const npmCalls = () => calls(npmLog).filter((l) => l.startsWith('i -g '));

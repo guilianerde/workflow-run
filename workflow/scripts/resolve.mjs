@@ -32,7 +32,7 @@ const skillMetas = () => installedSkillMetas(SKILLS_DIR);
 
 export const skillMeta = (name) => skillMetas().find((m) => m.name === name);
 
-export const standaloneTools = (root, id) => publishedTools(root, { id, activeBase: SKILLS_DIR });
+export const standaloneTools = (root, id, inputs) => publishedTools(root, { id, inputs, activeBase: SKILLS_DIR });
 
 export function resolveTemplate(root, skill, id, state = inspectDocNexus(root)) {
   const meta = skillMeta(skill);
@@ -130,9 +130,12 @@ async function main(argv) {
   const [cmd, ...rest] = args;
   const print = (o) => console.log(JSON.stringify(o, null, 2));
   switch (cmd) {
-    case 'tools':
-      if (rest.length > 1) break;
-      print(await standaloneTools(root, rest[0])); return 0;
+    case 'tools': {
+      if (rest.length <= 1) { print(await standaloneTools(root, rest[0])); return 0; }
+      if (rest.length !== 3 || rest[1] !== '--input') break;
+      const inputs = JSON.parse(fs.readFileSync(rest[2] === '-' ? 0 : path.resolve(root, rest[2]), 'utf8'));
+      print(await standaloneTools(root, rest[0], inputs)); return 0;
+    }
     case 'template': {
       if (rest.length !== 2) break;
       const r = resolveTemplate(root, rest[0], rest[1]);

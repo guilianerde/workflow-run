@@ -53,10 +53,11 @@ test('默认 feature 实际从 F1 到 F8，读取 Wiki、合并依赖、正常�
   const root = project(t);
   const runner = createRunner({ root, core: builtins });
   const check = [process.execPath, 'check.cjs'];
-  let s = await runner.start({ workflowId: 'feature', inputs: { source: { wikiUrl: 'https://wiki.example/pages/12' }, check } });
+  let s = await runner.start({ workflowId: 'feature', inputs: { source: { wikiUrl: 'https://wiki.example/pages/12' } } });
   assert.equal(s.pending.data.url, 'https://wiki.example/pages/12');
   s = await send(runner, s, { text: '按编号查询订单', source: s.pending.data.url, version: '3' });
   assert.equal(s.pending.data.prd.version, '3');
+  assert.match(s.pending.prompt, /可观察/);
   const first = s.pending.id;
   const draft = { points: ['按编号查询'], criteria: ['命中返回订单'], questions: [] };
   s = await send(runner, s, draft);
@@ -68,16 +69,27 @@ test('默认 feature 实际从 F1 到 F8，读取 Wiki、合并依赖、正常�
   await assert.rejects(runner.reply({ id: s.id, requestId: first, reply: { ...draft, criteria: [] } }));
   s = await send(runner, s, { blockers: [], notes: ['符合本版规则'] });
   const firstF2 = current(s).id;
+  assert.deepEqual(s.pending.capabilities, []);
+  assert.match(s.pending.prompt, /业务场景/);
   s = await send(runner, s, { remaining: 1, checked: ['有单'], sources: ['fixture'] });
   assert.equal(current(s).key, 'F2');
   assert.notEqual(current(s).id, firstF2);
   assert.equal(current(s).inputs.progress.remaining, 1);
   s = await send(runner, s, { remaining: 0, checked: ['有单','无单'], sources: ['fixture'] });
+  s = await send(runner, s, { text: '按编号查询已有订单' });
+  s = await send(runner, s, { confirmed: false, reason: '补充无单场景的预期结果' });
+  assert.equal(runner.context(s.id).step, 'investigate');
+  assert.equal(s.pending.data.rework.reason, '补充无单场景的预期结果');
+  assert.match(s.pending.prompt, /业务场景/);
+  s = await send(runner, s, { remaining: 0, checked: ['有单返回订单', '无单返回空'], sources: ['fixture'] });
   for (const key of ['F3','F4']) {
     assert.equal(current(s).key, key);
     const id = current(s).id;
+    assert.match(s.pending.prompt, key === 'F3' ? /技术约束/ : /requirement\.path/);
     s = await send(runner, s, { text: '# ' + key + ' 文档' });
     assert.equal(s.status, 'waiting_user');
+    assert.match(s.pending.prompt, key === 'F3' ? /需求/ : /实施方案/);
+    assert.deepEqual(createRunner({ root, core: builtins }).context(s.id).pending, s.pending);
     s = await send(runner, s, { confirmed: true });
     const file = s.visits.find(v => v.id === id).outputs.artifact.path;
     assert.match(fs.readFileSync(path.join(root, file), 'utf8'), /文档/);
@@ -91,38 +103,76 @@ test('默认 feature 实际从 F1 到 F8，读取 Wiki、合并依赖、正常�
   assert.equal(s.pending.data.integrationPlan, undefined);
   fs.writeFileSync(path.join(root, 'value'), 'fixed');
   s = await send(runner, s, '实现查询');
+  assert.equal(current(s).key, 'F6', s.reason);
+  assert.equal(s.pending.recipient, 'user');
+  assert.match(s.pending.prompt, /验收/);
+  s = await send(runner, s, check);
   assert.equal(current(s).key, 'F7', s.reason);
   assert.equal(s.pending.data.verification.exitCode, 0);
+  assert.match(s.pending.prompt, /未验证/);
   s = await send(runner, s, { blockers: [], notes: ['已审查真实变更'] });
   assert.equal(current(s).key, 'F8');
   s = await send(runner, s, { choice: 'deliver' });
   assert.equal(s.status, 'completed', s.reason);
-  assert.deepEqual(s.visits.map(v => v.key), ['F1','F2','F2','F3','F4','F4A','F5','F6','F7','F8']);
+  assert.deepEqual(s.visits.map(v => v.key), ['F1','F2','F2','F3','F2','F3','F4','F4A','F5','F6','F7','F8']);
   assert.equal(Object.keys(s.start.steps).length, 1);
   assert.match(fs.readFileSync(path.join(root, s.outputs.delivery.path), 'utf8'), /实现查询/);
 });
 
 test('默认 bug 的同一真实检查先失败，B4 带证据返工 B3，修复后再次验证再交付', async t => {
-  const root = project(t), runner = createRunner({ root, core: builtins });
+  const root = project(t);
+  let runner = createRunner({ root, core: builtins });
   let check = [process.execPath, 'check.cjs'];
   if (process.platform === 'win32') {
     fs.writeFileSync(path.join(root, 'regression.bat'), `@"${process.execPath}" check.cjs\r\n`);
     check = ['regression'];
   }
   let s = await runner.start({ workflowId: 'bug', inputs: { source: { text: '检查失败' }, check } });
-  s = await send(runner, s, { id: 'original', actual: 'broken', expected: 'fixed', steps: ['run check'] });
-  assert.equal(s.pending.data.verification.exitCode, 1);
-  s = await send(runner, s, { cause: '值不正确', evidence: 'value', scope: 'read' });
+  assert.equal(runner.context(s.id).step, 'case');
+  assert.match(s.pending.prompt, /复现用例/);
+  assert.match(s.pending.prompt, /失败测试/);
+  assert.equal(s.pending.data.source.text, '检查失败');
+  const reproduction = { id: 'original', actual: 'broken', expected: 'fixed', steps: ['run check'] };
+  s = await send(runner, s, reproduction);
+  const diagnosis = runner.context(s.id);
+  assert.equal(diagnosis.node, 'B2');
+  assert.equal(diagnosis.step, 'diagnose');
+  assert.deepEqual(diagnosis.pending.data.reproduction, reproduction);
+  assert.equal(diagnosis.pending.data.verification.exitCode, 1);
+  assert.deepEqual(diagnosis.pending.capabilities, []);
+  assert.match(diagnosis.pending.prompt, /第一个出错点/);
+  assert.match(diagnosis.pending.prompt, /其他调用方/);
+  assert.match(diagnosis.pending.prompt, /pending\.capabilities/);
+  assert.doesNotMatch(diagnosis.pending.prompt, /database-query|nacos|bug\.md/i);
+
+  runner = createRunner({ root, core: builtins });
+  const resumed = runner.context(s.id);
+  assert.deepEqual(resumed.pending, diagnosis.pending);
+  const cause = { cause: '值不正确', evidence: 'value', scope: 'read' };
+  s = await send(runner, resumed, cause);
+  const repair = runner.context(s.id);
+  assert.equal(repair.node, 'B3');
+  assert.equal(repair.step, 'implement');
+  assert.deepEqual(repair.pending.data.cause, cause);
+  assert.match(repair.pending.prompt, /代码修改/);
+  assert.match(repair.pending.prompt, /同类.*排查/);
+  assert.doesNotMatch(repair.pending.prompt, /第一个出错点/);
   s = await send(runner, s, '第一次尝试');
   assert.equal(current(s).key, 'B3');
   assert.match(current(s).incoming.reason, /退出码 1/);
   assert.equal(current(s).incoming.evidence.reproductionId, 'original');
+  assert.deepEqual(s.pending.data.rework.evidence, current(s).incoming.evidence);
   assert.ok(s.visits.find(v => v.key === 'B3').supersededBy);
   fs.writeFileSync(path.join(root, 'value'), 'fixed');
   s = await send(runner, s, '修正值');
   assert.equal(current(s).key, 'B5', s.reason);
   assert.equal(s.pending.data.verification.exitCode, 0);
+  assert.equal(s.pending.recipient, 'host');
+  assert.match(s.pending.prompt, /原复现用例/);
   s = await send(runner, s, { blockers: [], notes: ['检查已转绿'] });
+  assert.equal(s.pending.recipient, 'user');
+  assert.match(s.pending.prompt, /修复摘要/);
+  assert.doesNotMatch(s.pending.prompt, /联调方案/);
   s = await send(runner, s, { choice: 'deliver' });
   assert.equal(s.status, 'completed', s.reason);
   assert.deepEqual(s.visits.map(v => v.key), ['B1','B2','B3','B4','B3','B4','B5']);
@@ -130,9 +180,11 @@ test('默认 bug 的同一真实检查先失败，B4 带证据返工 B3，修复
 
 test('检查命令无法启动时在 B1 受阻，不生成复现证据', async t => {
   const runner = createRunner({ root: project(t), core: builtins });
-  const check = ['workflow-run-missing-check-fixture'];
-  let s = await runner.start({ workflowId: 'bug', inputs: { source: { text: '检查命令不存在' }, check } });
+  let s = await runner.start({ workflowId: 'bug', inputs: { source: { text: '检查命令不存在' } } });
   s = await send(runner, s, { id: 'missing', expected: '可执行', actual: '无法启动', steps: ['执行检查'] });
+  assert.equal(s.pending.recipient, 'user');
+  assert.match(s.pending.prompt, /参数数组/);
+  s = await send(runner, s, ['workflow-run-missing-check-fixture']);
   assert.equal(s.status, 'blocked');
   assert.equal(current(s).key, 'B1');
   assert.match(s.reason, /无法启动检查命令 .*workflow-run-missing-check-fixture.*ENOENT.*PATH/);
@@ -266,10 +318,14 @@ test('嵌套共享调用暂停、恢复、限定作用域，按名调用零次�
     resume(ctx, inputs, child, checkpoint) { assert.equal(checkpoint,'outer'); return ok(child.outputs); },
   };
   const caller = { ...unit('caller'), outputs: { value: text },
-    async run(ctx) { return ok(await ctx.call('node.outer', {}, {checkpoint: 'caller'})); },
+    async run(ctx) {
+      assert.deepEqual(ctx.capabilities.map(tool => tool.name), ['node.outer', 'core.query']);
+      await assert.rejects(ctx.call('core.unused', {}), /作用域不可见/);
+      return ok(await ctx.call('node.outer', {}, {checkpoint: 'caller'}));
+    },
     resume(ctx, inputs, child, checkpoint) { assert.equal(checkpoint,'caller'); return ok(child.outputs); },
   };
-  const core = simple([{ id: 'call', use: caller }], { shared: [{id:'outer',use:outer}] });
+  const core = simple([{ id: 'call', use: caller, uses: ['node.outer', 'core.query'] }], { shared: [{id:'outer',use:outer}] });
   core.shared = [{id:'query',use:query},{id:'unused',use:unit('unused',()=>{assert.fail('should not run');})}];
   const root = rootFor(t);
   let runner = createRunner({ root, core });
@@ -348,6 +404,26 @@ test('F1 验收受阻后只重取受影响的结果，并拒绝伪造上游端�
   await assert.rejects(runner.retry({id:s.id,inputs:{draft:{points:[],criteria:['fake'],questions:[]}}}),/上游/);
 });
 
+test('F1 等待知识查询后恢复相同的需求指引，并带回原文和本次查询证据', async t => {
+  const root = installWorkflow(rootFor(t));
+  const core = { ...builtins, shared: builtins.shared.map(mount => mount.id !== 'knowledge' ? mount : {
+    ...mount, use: { ...mount.use, reply: text,
+      run: (_ctx, data) => ({ status: 'wait', request: { recipient: 'host', prompt: '提供知识记录', data } }),
+      resume: (_ctx, _inputs, record) => ok({ documents: { categories: [record] } }),
+    },
+  }) };
+  const open = () => createRunner({ root, core });
+  const runner = open();
+  const source = { text: '允许按订单编号检索' };
+  const direct = await runner.start({ workflowId: 'feature', inputs: { source } });
+  const waiting = await runner.start({ workflowId: 'feature', inputs: { source: { ...source, knowledgeQuery: '订单约定' } } });
+  assert.equal(waiting.pending.data.query, '订单约定');
+  const resumed = await send(open(), waiting, '调研记录');
+  assert.equal(resumed.pending.prompt, direct.pending.prompt);
+  assert.deepEqual(resumed.pending.data.prd, direct.pending.data.prd);
+  assert.deepEqual(resumed.pending.data.documents.categories, ['调研记录']);
+});
+
 test('没有权限的共享调用按层失败；共享结果不参与节点流转', async t => {
   const inner = unit('inner',() => ok({}));
   const coreLookup = unit('lookup',async ctx => ok(await ctx.call('node.inner',{})));
@@ -355,7 +431,7 @@ test('没有权限的共享调用按层失败；共享结果不参与节点流�
     await assert.rejects(ctx.call('core.lookup',{}), /作用域不可见/);
     return ok({});
   });
-  const core = simple([{id:'caller',use:caller}],{shared:[{id:'inner',use:inner}]});
+  const core = simple([{id:'caller',use:caller,uses:['core.lookup','node.inner']}],{shared:[{id:'inner',use:inner}]});
   core.shared = [{id:'lookup',use:coreLookup}];
   let s = await createRunner({root:rootFor(t),core}).start({workflowId:'custom'});
   assert.equal(s.status,'completed',s.reason);
@@ -458,6 +534,7 @@ test('人工复现的 B4 使用同一用例新轮次的观察，审查期间改�
   let s=await runner.start({workflowId:'bug',inputs:{source:{text:'人工观察颜色'}}});
   s=await send(runner,s,{id:'manual-1',method:'manual',expected:'绿色',actual:'红色',steps:['查看颜色']});
   assert.equal(s.status,'waiting_user');
+  assert.match(s.pending.prompt, /修复前/);
   s=await send(runner,s,{result:'failed',observed:'红色',reference:'record/1'});
   assert.equal(s.pending.data.verification.method,'manual');
   assert.equal(s.pending.data.verification.exitCode,undefined);
@@ -465,6 +542,8 @@ test('人工复现的 B4 使用同一用例新轮次的观察，审查期间改�
   fs.writeFileSync(path.join(root,'value'),'fixed');
   s=await send(runner,s,'修正颜色');
   assert.equal(s.pending.data.reproduction.id,'manual-1');
+  assert.match(s.pending.prompt, /修复后/);
+  assert.equal(s.pending.data.previous.reference, 'record/1');
   s=await send(runner,s,{result:'passed',observed:'绿色',reference:'record/2'});
   assert.equal(current(s).key,'B5');
   fs.writeFileSync(path.join(root,'value'),'changed-after-review-start');
@@ -491,4 +570,160 @@ test('同一查询模块可作步骤和共享能力，新增路线只修改装�
   assert.equal(s.outputs.value,'item+item+item');
   assert.equal(new Set(calls).size,3);
   assert.deepEqual(current(s).steps.consume.children.map(c=>c.id),calls.slice(1));
+});
+
+test('宿主调用可递归产生待办，按实际调用方授权，重启后逐层回到原待办', async t => {
+  const ask = (id, recipient) => ({ ...unit(id), outputs: { value: text }, reply: text,
+    run: () => ({ status: 'wait', request: { recipient, prompt: id } }),
+    resume: (_ctx, _inputs, value) => ok({ value }),
+  });
+  const core = simple([{ id: 'work', uses: ['core.host', 'core.user', 'node.private'], use: ask('step', 'host') }],
+    { shared: [{ id: 'private', use: unit('private') }] });
+  core.shared = [{ id: 'host', use: ask('host', 'host') }, { id: 'user', use: ask('user', 'user') }];
+  const root = rootFor(t);
+  const open = () => createRunner({ root, core });
+  const first = await open().start({ workflowId: 'custom' });
+  const { id } = first;
+  const call = (requestId, name) => open().call({ id, requestId, name, inputs: {} });
+  const outer = await call(first.pending.id, 'core.host');
+  assert.equal(outer.pending.prompt, 'host');
+  assert.deepEqual(outer.pending.capabilities.map(c => c.name), ['core.host', 'core.user']);
+  await assert.rejects(call(outer.pending.id, 'node.private'), /作用域不可见/);
+  await assert.rejects(call(first.pending.id, 'node.private'), /当前宿主待办/);
+
+  const inner = await call(outer.pending.id, 'core.user');
+  assert.equal(inner.pending.recipient, 'user');
+  await assert.rejects(call(inner.pending.id, 'core.host'), /当前宿主待办/);
+  await assert.rejects(open().reply({ id, requestId: outer.pending.id, reply: 'too early' }), /待办已过期/);
+  await open().reply({ id, requestId: inner.pending.id, reply: 'inner result' });
+  let ctx = open().context(id);
+  assert.equal(ctx.pending.id, outer.pending.id);
+  assert.deepEqual(ctx.pending.calls[0].outputs, { value: 'inner result' });
+  await open().reply({ id, requestId: outer.pending.id, reply: 'outer result' });
+  ctx = open().context(id);
+  assert.equal(ctx.step, 'work');
+  assert.equal(ctx.pending.id, first.pending.id);
+  assert.deepEqual(ctx.pending.calls[0].outputs, { value: 'outer result' });
+  assert.equal((await call(first.pending.id, 'core.host')).operationId, outer.operationId);
+  assert.equal((await open().reply({ id, requestId: first.pending.id, reply: 'done' })).status, 'completed');
+  await assert.rejects(call(first.pending.id, 'core.host'), /当前宿主待办/);
+});
+
+test('宿主查询串行领取、复用同一提交，显式重查和同时答复各自只执行一次', async t => {
+  let entered, release;
+  let starts = 0, answers = 0;
+  const gate = () => {
+    let ready;
+    const started = new Promise(resolve => { ready = resolve; });
+    const done = new Promise(resolve => { release = resolve; });
+    entered = () => { ready(); return done; };
+    return started;
+  };
+  const query = { ...unit('query'), inputs: { q: text }, outputs: { value: text },
+    async run(_ctx, { q }) { starts++; await entered(); return ok({ value: q }); } };
+  const owner = { ...unit('work'), run: () => ({ status: 'wait', request: { recipient: 'host', prompt: 'find' } }),
+    resume: () => { answers++; return ok({}); } };
+  const core = simple([{ id: 'work', uses: ['core.query'], use: owner }]);
+  core.shared = [{ id: 'query', use: query }];
+  const root = rootFor(t);
+  const runner = createRunner({ root, core });
+  const { id, pending } = await runner.start({ workflowId: 'custom' });
+  const args = { id, requestId: pending.id, name: 'core.query', inputs: { q: 'A' } };
+  let started = gate();
+  const first = runner.call(args);
+  await started;
+  const again = createRunner({ root, core }).call(args);
+  release();
+  assert.deepEqual(await first, await again);
+  assert.equal(starts, 1);
+  await assert.rejects(runner.call({ ...args, inputs: { q: 3 } }), /端口 q/);
+  started = gate();
+  const second = runner.call({ ...args, callId: 'refresh' });
+  await started;
+  release();
+  assert.notEqual((await second).operationId, (await first).operationId);
+  await assert.rejects(runner.call({ ...args, callId: 'refresh', inputs: { q: 'B' } }), /同一 callId/);
+  started = gate();
+  const third = runner.call({ ...args, callId: 'last' });
+  await started;
+  const reply = runner.reply({ id, requestId: pending.id, reply: {} });
+  await new Promise(resolve => setTimeout(resolve, 40));
+  assert.equal(answers, 0);
+  release();
+  assert.equal((await third).status, 'ok');
+  assert.equal((await reply).status, 'completed');
+  assert.equal(starts, 3);
+  assert.equal(answers, 1);
+});
+
+test('宿主查询崩溃后沿用操作标识恢复或核对，回到原待办且外部执行一次', t => {
+  const root = rootFor(t);
+  const file = path.join(root, 'assembly.mjs');
+  const cli = (args, input) => spawnSync(process.execPath, [path.join(repo, 'bin/workflow-run.mjs'), 'flow', ...args,
+    '--assembly', file, '--root', root], { input: JSON.stringify(input), encoding: 'utf8' });
+  const read = (args, input) => {
+    const command = cli(args, input);
+    assert.equal(command.status, 0, command.stderr);
+    return JSON.parse(command.stdout);
+  };
+  for (const recovery of [true, false]) {
+    const id = recovery ? 'receipt' : 'manual';
+    fs.writeFileSync(file, `
+      import fs from 'node:fs';
+      import path from 'node:path';
+      const tool = {id:'lookup',inputs:{},outputs:{},run(ctx) {
+        fs.appendFileSync(path.join(ctx.root,ctx.runId+'.log'),ctx.operationId+'\\n');
+        process.exit(23);
+      }, ${recovery ? "recover(ctx){if(fs.readFileSync(path.join(ctx.root,ctx.runId+'.log'),'utf8').trim()!==ctx.operationId) throw Error('bad receipt'); return {status:'ok',outputs:{}}}" : ''}};
+      const work = {id:'work',inputs:{},outputs:{},run:()=>({status:'wait',request:{recipient:'host',prompt:'look up'}}),
+        resume:()=>({status:'ok',outputs:{}})};
+      export default {shared:[{id:'lookup',use:tool}],workflows:[{id:'job',inputs:{},entry:'N',nodes:[{key:'N',
+        use:{id:'node',goal:'look up',inputs:{},outputs:{},steps:[{id:'work',use:work,uses:['core.lookup']}],accept:()=>({pass:true})}}],
+        transitions:[{id:'done',from:'N',to:'$end'}]}]};`);
+    const first = read(['start', '--workflow', 'job', '--id', id]);
+    const call = ['call', '--id', id, '--request', first.pending.id, '--name', 'core.lookup', '--input', '-'];
+    assert.equal(cli(call, {}).status, 23);
+    const operationId = fs.readFileSync(path.join(root, id + '.log'), 'utf8').trim();
+    if (recovery) {
+      assert.equal(read(call, {}).operationId, operationId);
+    } else {
+      assert.equal(read(['continue', '--id', id]).status, 'blocked');
+      assert.equal(cli(['retry', '--id', id]).status, 1);
+      read(['reconcile', '--id', id, '--operation', operationId, '--input', '-'], { outputs: {}, evidence: id + '.log' });
+    }
+    const context = read(['context', '--id', id]);
+    assert.equal(context.status, 'waiting_host');
+    assert.equal(context.pending.id, first.pending.id);
+    assert.equal(context.pending.calls[0].operationId, operationId);
+    assert.equal(context.pending.calls[0].status, 'ok');
+    assert.equal(context.pending.calls[0].reason, undefined);
+    assert.equal(read(['reply', '--id', id, '--request', first.pending.id, '--input', '-'], {}).status, 'completed');
+    assert.deepEqual(fs.readFileSync(path.join(root, id + '.log'), 'utf8').trim().split('\n'), [operationId]);
+  }
+});
+
+test('宿主查询失败保留原问题；同一步骤的新待办重新授权并独立记账', async t => {
+  let attempts = 0;
+  const lookup = { ...unit('lookup'), run() {
+    return ++attempts === 1 ? { status: 'failed', reason: 'offline' } : ok({});
+  } };
+  const wait = () => ({ status: 'wait', request: { recipient: 'host', prompt: 'lookup' } });
+  const owner = { ...unit('step'), run: wait, resume: (_ctx, _args, done) => done ? ok({}) : wait() };
+  const core = simple([{ id: 'step', use: owner, uses: ['core.lookup'] }]);
+  core.shared = [{ id: 'lookup', use: lookup }];
+  const runner = createRunner({ root: rootFor(t), core });
+  const { id, pending } = await runner.start({ workflowId: 'custom' });
+  const query = { id, name: 'core.lookup', inputs: {}, requestId: pending.id };
+  await assert.rejects(runner.call(query), /offline/);
+  await assert.rejects(runner.call(query), /offline/);
+  const failed = runner.context(id);
+  assert.equal(failed.status, 'waiting_host');
+  assert.equal(failed.pending.calls[0].reason, 'offline');
+  const next = await runner.reply({ id, requestId: pending.id, reply: false });
+  assert.notEqual(next.pending.id, pending.id);
+  assert.equal(runner.context(id).pending.calls, undefined);
+  await assert.rejects(runner.call(query), /当前宿主待办/);
+  await runner.call({ ...query, requestId: next.pending.id });
+  assert.equal(attempts, 2);
+  assert.equal((await runner.reply({ id, requestId: next.pending.id, reply: true })).status, 'completed');
 });

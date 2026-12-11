@@ -63,8 +63,9 @@ export async function installSkills(base, db, ctx) {
   const prev = readManifest(base);
   const requested = ctx.skills ?? SKILLS;
   const selected = new Set(requested);
-  if (visibilityChanged(prev, ctx.visibility)) {
+  if (needsCapabilityUpgrade(prev, ctx.units)) {
     for (const id of Object.keys(prev.skills)) if (SKILLS.includes(id)) selected.add(id);
+    selected.add('workflow');
   }
   const unlistedBefore = report.unlisted.length;
   const manifest = { installer: PKG.name, version: PKG.version, installedAt: new Date().toISOString(), envs: ctx.envs, mode: ctx.mode, skills: {}, templates: prev?.templates ?? {} };
@@ -88,23 +89,23 @@ export async function installSkills(base, db, ctx) {
     }
     const prevSkill = prev?.skills?.[skill];
     const entry = { files: {}, userFiles: {} };
-    const visible = ctx.visibility?.get(skill);
-    if (visible !== undefined) entry.standalone = { visibleToAgent: visible };
+
     const notes = [];
     // skill 自己的文件 + skill.json 中 shared 声明的共享文件（源在仓库 shared/，装到 references/ 下）
     const sources = walk(srcDir).map((rel) => ({ rel, src: path.join(srcDir, rel) }));
     for (const name of SKILL_LIST.find((x) => x.name === skill)?.shared ?? []) {
       sources.push({ rel: path.join('references', name), src: path.join(TPL_DIR, 'shared', name) });
     }
+    if (ctx.units.has(skill)) {
+      const entryFile = path.join(dstDir, 'SKILL.md');
+      if (lstat(entryFile)?.isSymbolicLink()) fail(`独立入口为外部软链接，无法收起：${entryFile}`);
+      if (!prevSkill?.files?.['SKILL.md']) pruneFile(entryFile, null, dstDir, skill + '/SKILL.md', ctx.root);
+    }
     for (const { rel, src } of sources) {
       const outRel = rel.endsWith('.tpl') ? rel.slice(0, -4) : rel;
+      if (ctx.units.has(skill) && outRel === 'SKILL.md') continue;
       const key = `${skill}/${toPosix(outRel)}`;
       const dst = path.join(dstDir, outRel);
-      if (visible === false && outRel === 'SKILL.md') {
-        if (lstat(dst)?.isSymbolicLink()) fail(`独立入口为外部软链接，无法收起：${dst}`);
-        if (!prevSkill?.files?.[outRel]) pruneFile(dst, null, dstDir, toPosix(path.relative(ctx.root, dst)), ctx.root);
-        continue;
-      }
       if (!(key in USER_FILES)) {
         const content = fs.readFileSync(src);
         const relPosix = toPosix(outRel);
@@ -131,7 +132,7 @@ export async function installSkills(base, db, ctx) {
     pruneSkill(base, skill, prevSkill, entry, ctx.root);
     if (skill === 'workflow') {
       const previous = prev?.skills.workflow;
-      const runtimeOnly = requested.includes(skill) ? ctx.runtimeOnly : previous?.runtimeOnly;
+      const runtimeOnly = requested.includes(skill) ? ctx.runtimeOnly : previous?.runtimeOnly ?? true;
       if (runtimeOnly && (!previous || previous.runtimeOnly)) entry.runtimeOnly = true;
     }
     manifest.skills[skill] = entry;
@@ -148,9 +149,9 @@ export async function installSkills(base, db, ctx) {
   writeFile(path.join(base, MANIFEST), JSON.stringify(manifest, null, 2) + '\n');
 }
 
-export function visibilityChanged(manifest, visibility) {
-  return Object.entries(manifest?.skills ?? {}).some(([id, entry]) => visibility?.has(id) &&
-    (entry.standalone?.visibleToAgent ?? true) !== visibility.get(id));
+export function needsCapabilityUpgrade(manifest, units) {
+  return Object.entries(manifest?.skills ?? {}).some(([id, entry]) => units.has(id) &&
+    (entry.standalone !== undefined || Object.hasOwn(entry.files ?? {}, 'SKILL.md')));
 }
 
 

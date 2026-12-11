@@ -64,6 +64,7 @@ function project(name) {
 const repoFile = (rel) => fs.readFileSync(path.join(REPO, rel), 'utf8');
 const sha256 = (rel) => crypto.createHash('sha256').update(fs.readFileSync(path.join(REPO, rel))).digest('hex');
 const fillProfile = (p, rel, branch) => p.write(rel, `{\n  "main_branch": "${branch}",\n  "build": "make"\n}\n`);
+const hasHostEntry = name => !['code-graph', 'database-query', 'nacos-config'].includes(name);
 const fillWiki = (p, rel, url) => p.write(rel, `{\n  "enabled": true,\n  "wiki": { "base_url": "${url}" }\n}\n`);
 const ok = (r) => assert.equal(r.status, 0, r.log.slice(-2000));
 
@@ -73,10 +74,10 @@ function assertLinked(p, envDir, skills = SKILLS) {
     if (SYMLINK_OK) {
       assert.ok(p.isLink(`${envDir}/${s}`), `${envDir}/${s} 应为软链接`);
       assert.equal(fs.readlinkSync(p.at(`${envDir}/${s}`)).replace(/\\/g, '/'), `../../.agents/skills/${s}`);
-      assert.ok(fs.existsSync(p.at(`${envDir}/${s}/SKILL.md`)));
+      assert.equal(fs.existsSync(p.at(`${envDir}/${s}/SKILL.md`)), hasHostEntry(s), s);
     } else {
       assert.ok(p.isDir(`${envDir}/${s}`), `${envDir}/${s} 应为目录`);
-      assert.ok(p.isFile(`${envDir}/${s}/SKILL.md`));
+      assert.equal(p.isFile(`${envDir}/${s}/SKILL.md`), hasHostEntry(s), s);
     }
   }
 }
@@ -98,9 +99,17 @@ function upgradeBackups(p, rel) {
 test('全新安装：单一来源完整文件 + 相对软链接；重跑不变', () => {
   const p = project('fresh');
   ok(p.install(['--envs', 'claude,qwen', '--yes', '--skip-db']));
-  for (const s of SKILLS) { assert.ok(p.isDir(`.agents/skills/${s}`)); assert.ok(p.isFile(`.agents/skills/${s}/SKILL.md`)); }
+  for (const s of SKILLS) { assert.ok(p.isDir(`.agents/skills/${s}`)); assert.equal(p.isFile(`.agents/skills/${s}/SKILL.md`), hasHostEntry(s), s); }
   assertLinked(p, '.claude/skills');
   assertLinked(p, '.qwen/skills');
+  const devEntry = p.read('.agents/skills/dev/SKILL.md');
+  assert.doesNotMatch(devEntry, /### [BF]\d|references\/bug\.md|integrationPlan/);
+  assert.ok(devEntry.includes('](references/legacy-runs.md)'));
+  const legacy = p.read('.agents/skills/dev/references/legacy-runs.md');
+  assert.match(legacy, /### B2 — 复现/);
+  for (const [, target] of legacy.matchAll(/\]\(([^)#]+)(?:#[^)]*)?\)/g)) {
+    assert.ok(p.isFile(path.join('.agents/skills/dev/references', target)), target);
+  }
   assert.equal(p.read('.agents/skills/project-review/references/checklist.md'), repoFile('project-review/references/checklist.md.tpl'));
   assert.equal(p.read('.agents/skills/md-to-wiki/scripts/md-to-wiki.mjs'), repoFile('md-to-wiki/scripts/md-to-wiki.mjs'));
   assert.equal(p.read('.agents/skills/md-to-wiki/wiki-config.json'), repoFile('md-to-wiki/wiki-config.json.tpl'));
@@ -135,7 +144,7 @@ test('WORKFLOW_RUN_NO_SYMLINK=1：退回各环境独立拷贝', () => {
   const p = project('no-symlink');
   ok(p.install(['--envs', 'claude,qwen', '--yes', '--skip-db'], { env: { WORKFLOW_RUN_NO_SYMLINK: '1' } }));
   for (const d of ['.claude/skills', '.qwen/skills']) {
-    for (const s of SKILLS) { assert.ok(p.isDir(`${d}/${s}`), `${d}/${s}`); assert.ok(p.isFile(`${d}/${s}/SKILL.md`)); }
+    for (const s of SKILLS) { assert.ok(p.isDir(`${d}/${s}`), `${d}/${s}`); assert.equal(p.isFile(`${d}/${s}/SKILL.md`), hasHostEntry(s), s); }
     assert.equal(p.read(`${d}/workflow/profile.json`), repoFile('workflow/profile.json.tpl'));
   }
   assert.ok(p.isDir('.agents/skills/workflow'));
@@ -145,7 +154,7 @@ test('--copy：各环境独立拷贝；没选 codex / doubao 时不装 .agents',
   const p = project('copy');
   ok(p.install(['--envs', 'claude,qwen', '--copy', '--yes', '--skip-db']));
   for (const d of ['.claude/skills', '.qwen/skills']) {
-    for (const s of SKILLS) { assert.ok(p.isDir(`${d}/${s}`)); assert.ok(p.isFile(`${d}/${s}/SKILL.md`)); }
+    for (const s of SKILLS) { assert.ok(p.isDir(`${d}/${s}`)); assert.equal(p.isFile(`${d}/${s}/SKILL.md`), hasHostEntry(s), s); }
     assert.equal(p.read(`${d}/workflow/profile.json`), repoFile('workflow/profile.json.tpl'));
     assert.equal(parseYaml(p.read(`${d}/dev/agents/openai.yaml`)).policy.allow_implicit_invocation, false);
   }
@@ -438,7 +447,7 @@ test('nacos-config 可单独安装，重装保留连接；凭据与依赖不提�
   const p = project('nacos-only');
   const flags = ['--envs', 'codex', '--yes', '--skip-db', '--skills', 'nacos-config'];
   ok(p.install(flags));
-  assert.deepEqual(Object.keys(p.json('.agents/skills/.workflow-run.json').skills), ['nacos-config']);
+  assert.deepEqual(Object.keys(p.json('.agents/skills/.workflow-run.json').skills), ['workflow', 'nacos-config']);
   assert.ok(p.isFile('.agents/skills/nacos-config/scripts/config.mjs'));
   assert.ok(!p.exists('.agents/skills/nacos-config/config.json'));
   const config = '{"connections":{"test":{"server_addr":"test:8848","password_env":"NACOS_PASSWORD"}}}\n';
@@ -524,7 +533,7 @@ test('WorkBuddy：.codebuddy/skills 按 skill 软链接到单一来源；交互�
   const devCommand = '.codebuddy/commands/dev.md';
   p.write('.codebuddy/CODEBUDDY.md', '# 团队约定\n');
   ok(p.install(['--envs', 'workbuddy', '--yes', '--skip-db']));
-  for (const s of SKILLS) assert.ok(p.isFile(`.agents/skills/${s}/SKILL.md`), s);
+  for (const s of SKILLS) assert.equal(p.isFile(`.agents/skills/${s}/SKILL.md`), hasHostEntry(s), s);
   assertLinked(p, '.codebuddy/skills');
   assert.equal(p.read(devCommand), repoFile('bin/workbuddy/dev.md'));
   assert.match(p.read(devCommand), /\$ARGUMENTS/);
@@ -557,7 +566,7 @@ test('WorkBuddy 改用 --copy：已有软链接变成真实目录，保留配置
   ok(p.install(['--envs', 'workbuddy', '--copy', '--yes', '--skip-db']));
   for (const s of SKILLS) {
     assert.ok(p.isDir(`.codebuddy/skills/${s}`), s);
-    assert.ok(p.isFile(`.codebuddy/skills/${s}/SKILL.md`), s);
+    assert.equal(p.isFile(`.codebuddy/skills/${s}/SKILL.md`), hasHostEntry(s), s);
   }
   assert.equal(p.read('.codebuddy/skills/workflow/profile.json'), profile);
   assert.equal(p.read('.codebuddy/skills/database-query/config.json'), config);
@@ -605,7 +614,7 @@ test('WorkBuddy 自动退回拷贝：升级仍以单一来源的完整 skill 清
   ok(p.install(['--envs', 'workbuddy', '--yes', '--skip-db'], { env }));
   ok(p.install(['--envs', 'workbuddy', '--skills', 'workflow', '--yes', '--skip-db'], { env }));
   ok(p.install(['upgrade'], { env }));
-  for (const s of SKILLS) assert.ok(p.isFile(`.codebuddy/skills/${s}/SKILL.md`), s);
+  for (const s of SKILLS) assert.equal(p.isFile(`.codebuddy/skills/${s}/SKILL.md`), hasHostEntry(s), s);
   assert.deepEqual(Object.keys(p.json('.codebuddy/skills/.workflow-run.json').skills).sort(), [...SKILLS].sort());
   assert.equal(p.json('.codebuddy/skills/.workflow-run.json').mode, 'copy-fallback');
 });

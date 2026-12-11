@@ -2,8 +2,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import { readMeta, updateMeta } from '../lib/meta-store.mjs';
-import { assemblyDigest, compileAssembly, port, selectTransition, validateValues } from './assembly.mjs';
+import { assemblyDigest, compileAssembly, port, selectTransition, validateValues, visibleServices } from './assembly.mjs';
 import { execute, jsonValue, LostClaim, operation, readonly, Suspended, Uncertain } from './operations.mjs';
 
 const terminal = s => ['cancelled', 'completed'].includes(s);
@@ -73,7 +74,7 @@ function enter(state, workflow, target, edge = null, control = null) {
 function walkOperations(ops, fn) {
   for (const op of ops) {
     if (fn(op)) return op;
-    const child = walkOperations(op.children ?? [], fn);
+    const child = walkOperations(op.children ?? [], fn) ?? walkOperations(op.hostCalls ?? [], fn);
     if (child) return child;
   }
 }
@@ -84,12 +85,18 @@ function findOperation(state, workflow, operationId) {
     const op = visit.steps[mount.id];
     if (!op) continue;
     const found = walkOperations([op], o => o.id === operationId);
-    if (found) return { found, module: found === op ? mount.use : (location?.services ?? workflow.services)[found.name] };
+    if (found === op) return { found, module: mount.use, services: mount.services };
+    if (found) return { found, module: mount.services[found.name], services: visibleServices(mount.services, found.name) };
   }
   throw new Error('操作与当前节点轮次不匹配');
 }
 
-export function createRunner({ root, core }) {
+function hostCallResult(child) {
+  return { operationId: child.id, name: child.name, requestId: child.requestId, status: child.status,
+    ...(child.status === 'ok' ? { outputs: child.outputs } : child.reason && { reason: child.reason }) };
+}
+
+export function createRunner({ root, core, guides = new Map() }) {
   if (!root || !path.isAbsolute(root)) throw new Error('root 需要绝对路径');
   const flows = compileAssembly(core);
   const runDir = path.join(root, 'workflow-run', 'runs');
@@ -97,7 +104,7 @@ export function createRunner({ root, core }) {
     if (typeof id !== 'string' || !validId.test(id)) throw new Error('无效的 runId');
     return path.join(runDir, id, 'state.json');
   };
-  const edit = (id, change) => updateMeta(fileOf(id), change, { root });
+  const edit = (id, change, lockWaitMs = 0) => updateMeta(fileOf(id), change, { root, lockWaitMs });
   const status = (id) => {
     const state = readMeta(fileOf(id));
     if (!state.id) throw new Error(`找不到运行 ${id}`);
@@ -108,21 +115,35 @@ export function createRunner({ root, core }) {
     return { id, workflowId: s.workflowId, status: s.status, node: s.visits.at(-1)?.key ?? null, revision: s.revision };
   }) : [];
 
-  async function drive(id, prepare, expectedRevision) {
+  // 排队期间不持有文件锁。轮到本调用时，在同一写锁内重新核对待办与版本。
+  async function acquireRun(id, claim, waitForWorker) {
+    if (!waitForWorker) return edit(id, claim);
+    for (;;) {
+      if (!live(status(id).worker)) {
+        try { return edit(id, claim); }
+        catch (error) {
+          if (error.code !== 'RUN_BUSY' && error.code !== 'META_BUSY') throw error;
+        }
+      }
+      await delay(30);
+    }
+  }
+
+  async function drive(id, prepare, expectedRevision, waitForWorker = false) {
     const token = randomUUID();
     const initial = status(id);
     const workflow = flows.get(initial.workflowId);
     if (!workflow || initial.assembly !== workflow.digest) throw new Error('原运行的装配版本不可用，请加载原装配');
-    const state = edit(id, s => {
+    const state = await acquireRun(id, s => {
       if (terminal(s.status) && !prepare) return s;
-      if (live(s.worker)) throw new Error('运行正在其他调用中执行');
+      if (live(s.worker)) throw Object.assign(new Error('运行正在其他调用中执行'), { code: 'RUN_BUSY' });
       assertRevision(s, expectedRevision);
       if (prepare) prepare(s, workflow);
       if (s.status !== 'running') return s;
       s.worker = { host: os.hostname(), pid: process.pid, token, until: Date.now() + leaseMs };
       s.revision++;
       return s;
-    });
+    }, waitForWorker);
     if (state.worker?.token !== token) return state;
     const controller = new AbortController();
     active.set(fileOf(id), controller);
@@ -133,9 +154,10 @@ export function createRunner({ root, core }) {
         if (release) delete writing.worker;
         else writing.worker = { ...state.worker, until: Date.now() + leaseMs };
         return writing;
-      });
+      }, 1000);
       state.revision = next.revision; state.updated = next.updated;
       if (!release) state.worker = next.worker;
+      return next;
     };
     // 别的进程可在模块等待 I/O 时取消。长操作续租，恢复者仍须核对原 operationId。
     const monitor = setInterval(() => {
@@ -145,12 +167,13 @@ export function createRunner({ root, core }) {
       } catch (error) { if (error instanceof LostClaim) controller.abort(); }
     }, 500);
     monitor.unref();
+    let released;
     try {
       // 长且合法的循环分段交还宿主，下一次 continue 从已提交的轮次继续。
       for (let n = 0; n < 64 && state.status === 'running'; n++) {
         const visit = state.visits.at(-1) ?? state.start;
         const location = workflow.locations.get(visit.key);
-        const ctx = { root, state, save, signal: controller.signal, visit, workflow };
+        const ctx = { root, state, save, signal: controller.signal, visit, workflow, guides };
         let control = null;
         for (const mount of location?.plan ?? workflow.start) {
           const { values: inputs, origins } = bindings(mount.from, ref => resolve(ref, state, visit, visit.steps));
@@ -174,7 +197,7 @@ export function createRunner({ root, core }) {
             save();
           }
           if (op.status === 'skipped') continue;
-          try { await execute(op, mount.use, location?.services ?? workflow.services, ctx); }
+          try { await execute(op, mount.use, mount.services, ctx); }
           catch (e) {
             if (mount.onError !== 'continue' || e instanceof Suspended || e instanceof LostClaim || e instanceof Uncertain) throw e;
           }
@@ -211,13 +234,27 @@ export function createRunner({ root, core }) {
     } finally {
       clearInterval(monitor);
       active.delete(fileOf(id));
-      try { save(true); } catch (e) { if (!(e instanceof LostClaim)) throw e; }
+      try { released = save(true); } catch (e) { if (!(e instanceof LostClaim)) throw e; }
     }
-    return status(id);
+    return released ?? status(id);
   }
 
   return Object.freeze({
     status, list,
+    context(id) {
+      const state = status(id);
+      const workflow = flows.get(state.workflowId);
+      if (workflow?.digest !== state.assembly) throw new Error('原运行的装配版本不可用，请加载原装配');
+      const visit = state.visits.at(-1) ?? state.start;
+      const step = Object.values(visit.steps).find(op => walkOperations([op], child => child.id === state.pending?.operationId));
+      const waiting = step && walkOperations([step], child => child.id === state.pending.operationId);
+      const calls = waiting?.hostCalls?.filter(child => child.requestId === state.pending.id).map(hostCallResult);
+      const pending = calls?.length ? { ...state.pending, calls } : state.pending;
+      return { id, workflowId: state.workflowId, status: state.status, revision: state.revision,
+        node: visit.key, goal: workflow.locations.get(visit.key)?.definition.goal, step: step?.name,
+        pending, ...(state.reason && { reason: state.reason }),
+        ...(state.status === 'completed' && { outputs: state.outputs }) };
+    },
     definitions: () => [...flows.values()].map(({ flow, locations, edges }) => ({
       id: flow.id, entry: flow.entry, nodes: [...locations.values()].map(l => ({
         key: l.key, goal: l.definition.goal, steps: l.plan.map(s => s.id), shared: Object.keys(l.services),
@@ -237,20 +274,56 @@ export function createRunner({ root, core }) {
       return drive(id);
     },
     continue: ({ id, expectedRevision }) => drive(id, null, expectedRevision),
+    async call({ id, requestId, name, inputs, callId, expectedRevision }) {
+      if (typeof requestId !== 'string' || !validId.test(requestId)) throw new Error('无效的 requestId');
+      if (callId !== undefined && (typeof callId !== 'string' || !validId.test(callId))) throw new Error('无效的 callId');
+      if (typeof name !== 'string' || !name) throw new Error('需要共享能力限定名');
+      const args = jsonValue(inputs);
+      const key = callId === undefined ? 'input:' + assemblyDigest({ name, args }) : 'id:' + callId;
+      let operationId;
+      const state = await drive(id, (s, w) => {
+        if (s.pending?.id !== requestId || s.pending.recipient !== 'host') throw new Error('需要当前宿主待办，待办已过期或不属于宿主');
+        const { found: owner, services } = findOperation(s, w, s.pending.operationId);
+        let child = owner.hostCalls?.find(item => item.requestId === requestId && item.key === key);
+        const recovering = s.status === 'running' && child && owner.activeHostCall === child.id;
+        if (owner.request?.id !== requestId || owner.status !== 'waiting' || (s.status !== 'waiting_host' && !recovering)) throw new Error('需要当前宿主待办');
+        if (!Object.hasOwn(services, name)) throw new Error(`共享能力在当前作用域不可见：${name}`);
+        validateValues(services[name].inputs, args, name);
+        if (child && (child.name !== name || assemblyDigest(child.inputs) !== assemblyDigest(args))) {
+          throw new Error('同一 callId 已用于不同的能力或输入');
+        }
+        if (!child) {
+          child = { ...operation(name, services[name], args), key, requestId };
+          (owner.hostCalls ??= []).push(child);
+        }
+        operationId = child.id;
+        if (child.status === 'ok' || child.status === 'failed') return;
+        owner.activeHostCall = child.id;
+        s.status = 'running';
+      }, expectedRevision, true);
+      if (state.status === 'cancelled') throw new Error('运行已取消');
+      const { found } = findOperation(state, flows.get(state.workflowId), operationId);
+      if (found.status === 'failed' || state.status === 'blocked') throw new Error(found.reason || state.reason);
+      return { ...hostCallResult(found), ...(found.status !== 'ok' && { pending: state.pending }) };
+    },
     async reply({ id, requestId, reply, expectedRevision }) {
       const current = status(id);
       const digest = assemblyDigest(jsonValue(reply));
       if (!validId.test(requestId ?? '')) throw new Error('无效的 requestId');
       if (Object.hasOwn(current.receipts, requestId)) {
         if (current.receipts[requestId] !== digest) throw new Error('同一待办已收到不同的答复');
-        return current.status === 'running' && !live(current.worker) ? drive(id) : current;
+        return current.status === 'running' && !live(current.worker) ? drive(id, null, undefined, true) : current;
       }
       return drive(id, (s, w) => {
+        if (Object.hasOwn(s.receipts, requestId)) {
+          if (s.receipts[requestId] !== digest) throw new Error('同一待办已收到不同的答复');
+          return;
+        }
         if (s.pending?.id !== requestId || !['waiting_host', 'waiting_user'].includes(s.status)) throw new Error('待办已过期或不属于当前轮次');
         const { found: waiting, module } = findOperation(s, w, s.pending.operationId);
         if (module.reply && port(module.reply).validate(reply) !== true) throw new Error(`答复不符合 ${port(module.reply).id}`);
         waiting.answer = jsonValue(reply); s.receipts[requestId] = digest; s.status = 'running';
-      }, expectedRevision);
+      }, expectedRevision, true);
     },
     reconcile: ({ id, operationId, outputs, evidence, expectedRevision }) => drive(id, (s, w) => {
       if (s.status !== 'blocked' || typeof evidence !== 'string' || !evidence.trim()) throw new Error('需要受阻的运行和外部回执依据');

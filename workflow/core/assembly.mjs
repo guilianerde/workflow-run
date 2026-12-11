@@ -86,8 +86,10 @@ function plan(items, node, flow, startup, where) {
     validateModule(step.use, label);
     if (!Number.isFinite(step.order ?? 100) || typeof (step.when ?? (() => true)) !== 'function' ||
       !['continue', 'block'].includes(step.onError ?? 'block')) fail(label, '无效调度条件');
-    if (!Array.isArray(step.after ?? []) || !Array.isArray(step.uses ?? [])) fail(label, 'after/uses 需要数组');
-    for (const name of step.uses ?? []) if (!owns(node.services, name)) fail(label, `未知共享能力 ${name}`);
+    if (!Array.isArray(step.after ?? []) || (step.uses !== undefined && !Array.isArray(step.uses))) fail(label, 'after/uses 需要数组');
+    for (const name of step.uses ?? []) {
+      if (typeof name !== 'string' || !owns(node.services, name)) fail(label, `未知共享能力 ${name}`);
+    }
     const deps = new Set(step.after ?? []);
     bindPorts(step.use.inputs, step.from, (ref) => {
       const [prefix, key, output, startPort, ...rest] = ref.split('.');
@@ -107,7 +109,10 @@ function plan(items, node, flow, startup, where) {
     const ready = [...mounts.values()].filter(s => !done.has(s.id) && [...dependencies.get(s.id)].every(d => done.has(d)));
     ready.sort((a, b) => (a.order ?? 100) - (b.order ?? 100) || (a.id < b.id ? -1 : 1));
     if (!ready.length) fail(where, `步骤依赖环 ${[...mounts.keys()].filter(k => !done.has(k)).join(', ')}`);
-    done.add(ready[0].id); sorted.push(ready[0]);
+    const next = ready[0];
+    const services = Object.fromEntries((next.uses ?? []).map(name => [name, node.services[name]]));
+    done.add(next.id);
+    sorted.push({ ...next, services });
   }
   return sorted;
 }
@@ -191,7 +196,7 @@ export function compileAssembly(declarations) {
         }, `${id}.${key} 入边 ${edge?.id ?? 'entry'}`);
       }
     }
-    result.set(id, { flow, locations, start, services, edges, digest: assemblyDigest({ flow, globalHooks, projectServices, version: core.version }) });
+    result.set(id, { flow, locations, start, services, edges, digest: assemblyDigest({ capabilityProtocol: 2, flow, globalHooks, projectServices, version: core.version }) });
   }
   return result;
 }

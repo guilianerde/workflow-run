@@ -16,8 +16,6 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { capabilityRegistry } from '../workflow/lib/capability-units.mjs';
 
 export const SKILL_META = 'skill.json';
 export const TEMPLATE_CATEGORY = 'doc-template';
@@ -36,12 +34,6 @@ export function loadSkills(tplDir) {
     skills.push({ order: 999, requires: [], optional: [], shared: [], userFiles: {}, templates: [], docnexus: null, ...m });
   }
   return skills.sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
-}
-
-// 项目仅覆盖独立入口可见性。共享名称和作用域始终由 ESM 装配声明。
-export async function standaloneVisibility(root, skills, base = fileURLToPath(new URL('..', import.meta.url))) {
-  const units = await capabilityRegistry(root, base, skills, { completeCatalog: true });
-  return new Map(Array.from(units, ([id, unit]) => [id, unit.visible]));
 }
 
 // 派生出安装器与 seed 使用的结构
