@@ -57,7 +57,9 @@ export function runGlobal(root, args, options) {
   const bin = globalBin();
   // npm 在 Windows 用 .cmd shim。直接运行它声明的 JS，保留参数中的空格和特殊字符。
   const entry = windows && bin ? packageEntry(path.join(path.dirname(bin), 'node_modules', '@rowansenne', 'docnexus')) : null;
-  return execute(root, bin, entry, ['--project-root', path.resolve(root), ...args], options);
+  // 全局 CLI 的 status 会回传传入的项目根，使用与绑定校验一致的真实路径。
+  const project = fs.realpathSync(root);
+  return execute(project, bin, entry, ['--project-root', project, ...args], options);
 }
 
 export function commandError(result) {

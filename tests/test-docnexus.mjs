@@ -129,6 +129,18 @@ console.log('{}');
 
 const fullInstall = ['--envs', 'codex,qwen', '--skills', 'dev', '--skip-db', '--yes'];
 
+test('使用项目根的软链接路径也能完成全局 DocNexus 绑定校验', t => {
+  const p = project(t);
+  const alias = project(t).at('project-link');
+  fs.symlinkSync(p.root, alias, process.platform === 'win32' ? 'junction' : 'dir');
+  const env = { ...withGlobalDocNexus(t), WORKFLOW_RUN_ADMIN: '1' };
+  for (const args of [fullInstall, ['doctor', '--offline']]) {
+    const r = spawnSync(process.execPath, [CLI, '--project-root', alias, ...args], { encoding: 'utf8', env });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+  }
+  assert.ok(fs.existsSync(p.at('.docnexus.json')));
+});
+
 test('全局 CLI 新装、升级与卸载共用同一项目库；保留团队模板和预先接入的官方入口', t => {
   const p = project(t);
   const env = withGlobalDocNexus(t);

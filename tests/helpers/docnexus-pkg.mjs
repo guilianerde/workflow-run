@@ -77,9 +77,9 @@ const path = require('path');
 
 const args = process.argv.slice(2);
 const global = args[0] === '--project-root';
-const root = global ? fs.realpathSync(args.splice(0, 2)[1]) : process.cwd();
+const root = global ? path.resolve(args.splice(0, 2)[1]) : process.cwd();
 if (global && args[0] === '--json') args.shift();
-const workspace = path.join(root, 'workflow-run', 'docnexus');
+const workspace = path.join(fs.realpathSync(root), 'workflow-run', 'docnexus');
 const DN = path.join(global ? workspace : root, '.docnexus');
 const STORE = path.join(DN, 'store.json');
 const LIB = path.join(workspace, 'library');
