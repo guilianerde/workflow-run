@@ -219,15 +219,16 @@ CI 使用 `npm ci --ignore-scripts` 按仓库锁文件安装依赖。CI（`.gith
 
 ## 触发准确度评估
 
-各 skill 的分流用例保存在 `evals/trigger-cases.json`，包含显式选择 `/dev`、`/devQ` 和普通开发请求的对照用例。在临时项目里装好全部 skill 后，用 `claude -p` 逐条发送，取第一个被调用的工具判断分流结果。
+各 skill 的分流用例保存在 `evals/trigger-cases.json`。在临时项目安装 skills 后，评估器用 `claude -p` 逐条发送请求。对于原生斜杠命令，以同一会话中命令及其展开的 Skill 正文为首次加载证据。其余情况按首次可识别的 `Skill` 调用或 `SKILL.md` 读取评分。分流记录反映 Skill 选择，流程是否启动需另查运行记录。
 
 ```
 npm run eval:triggers                       # 全量，每条 1 次
 node scripts/eval-triggers.mjs --runs 3     # 每条 3 次，看稳定性
 node scripts/eval-triggers.mjs --only dev   # 只跑期望为 dev 的用例
+node scripts/eval-triggers.mjs --query '说明 README 中的 /devQ 示例是什么意思'  # 可重复传入 --query 选择多条原题
 ```
 
-* 需要已登录的 `claude` CLI（终端执行 `claude` 后 `/login`）；每条请求会真实调用一次模型并计费，检测到第一个工具调用即终止，不会执行任何工具。
+* 需要已登录的 `claude` CLI。每条请求会真实调用一次模型并计费。评估仅暴露 `Skill` 和 `Read` 工具，观察到分流后终止进程。
 * 期望 `none` 表示不该触发本项目的 skill；触发了你环境里的其他 skill（如全局安装的 pdf skill）也算对。
 * 额度用尽、未登录等调用失败记为 `E`（error），不计作「没触发」，并在结尾提示结果不可信。
-* 结果明细写到 `tmp/evals/`。描述改动后可运行模型分流评估；它只观察首个工具调用，不等同于流程实际执行验证。旧触发规则的历史成绩不适用于当前显式入口规则。
+* 结果明细写到 `tmp/evals/`。每条用例的 `evidence` 按次记录分流依据，`native` 表示原生命令展开，`Skill` 表示工具调用，`Read` 表示请求读取入口文件。旧触发规则的历史成绩不适用于当前显式入口规则。

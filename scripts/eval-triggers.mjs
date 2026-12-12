@@ -1,17 +1,17 @@
 #!/usr/bin/env node
 // 多 skill 分流评估：在临时项目里装好全部 skill，用 `claude -p` 逐条发送 evals/trigger-cases.json 中的请求，
-// 从流式事件里取「第一个被调用的工具」判断请求被分给了哪个 skill（或没有触发任何本项目 skill）。
+// 优先识别初始原生命令展开的 Skill，其余请求按首次 Skill 调用或 SKILL.md 读取评分。
 //
-//   node scripts/eval-triggers.mjs [--runs 1] [--concurrency 4] [--model <id>] [--require-model <substring>] [--only <skill>]
+//   node scripts/eval-triggers.mjs [--runs 1] [--concurrency 4] [--model <id>] [--require-model <substring>] [--only <skill>] [--query <完整请求>]...
 //
-// 注意：每条请求会真实调用一次 Claude（按你的 claude CLI 账号计费）；检测到第一个工具调用就终止进程，不会执行任何工具。
+// 每条请求会真实调用一次 Claude。仅暴露 Skill 和 Read，观察到分流后终止进程。
 
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { checkActualModels, classifyTriggerTool, isApiErrorText } from './eval-trigger-utils.mjs';
+import { checkActualModels, classifyTriggerTool, firstNativeSkill, isApiErrorText } from './eval-trigger-utils.mjs';
 import { loadSkills } from '../bin/skills.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -28,6 +28,13 @@ const TIMEOUT = 120_000;
 
 let cases = JSON.parse(fs.readFileSync(path.join(REPO, 'evals', 'trigger-cases.json'), 'utf8'));
 if (ONLY) cases = cases.filter((c) => c.expect.includes(ONLY));
+const queries = args.flatMap((arg, index) => arg === '--query' ? [args[index + 1]] : []);
+if (queries.length) {
+  for (const query of queries) {
+    if (!cases.some(c => c.query === query)) throw new Error(`未匹配到评估请求：${query}`);
+  }
+  cases = cases.filter(c => queries.includes(c.query));
+}
 
 // 临时项目：用安装器把 skills 装进 .claude/skills（软链接到 .agents/skills）
 const proj = fs.mkdtempSync(path.join(os.tmpdir(), 'workflow-run-eval-'));
@@ -40,6 +47,21 @@ function classify(toolName, input) {
   return classifyTriggerTool(toolName, input, SKILLS);
 }
 
+function nativeSelection(sessionId) {
+  if (!/^[\da-f-]{36}$/i.test(sessionId ?? '')) return null;
+  const projects = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects');
+  try {
+    // 临时项目名含随机后缀，路径前缀可能被 Claude 规范化（例如 /var → /private/var）。
+    const dir = fs.readdirSync(projects).find(name => name.endsWith(path.basename(proj)));
+    if (!dir) return null;
+    const file = path.join(projects, dir, sessionId + '.jsonl');
+    return firstNativeSkill(fs.readFileSync(file, 'utf8'), SKILLS);
+  } catch (error) {
+    if (error.code !== 'ENOENT') console.error(`无法读取本次会话的原生命令记录：${error.message}`);
+    return null;
+  }
+}
+
 function runOne(query) {
   return new Promise((resolve) => {
     // 只暴露 Skill 和 Read，避免为了判断分流而真的执行项目命令或修改文件。
@@ -47,11 +69,11 @@ function runOne(query) {
     if (MODEL) cmd.push('--model', MODEL);
     const env = { ...process.env }; delete env.CLAUDECODE;
     const p = spawn('claude', cmd, { cwd: proj, env, stdio: ['ignore', 'pipe', 'ignore'] });
-    let buf = '', text = '', model = null, done = false, streamed = false, outcome = null;
+    let buf = '', text = '', model = null, sessionId, done = false, streamed = false, outcome = null;
     const tools = new Map();
-    const finish = (r) => {
+    const finish = (r, evidence = null) => {
       if (done) return;
-      done = true; outcome = { got: r, model }; clearTimeout(t); p.kill('SIGKILL');
+      done = true; outcome = { got: r, model, evidence }; clearTimeout(t); p.kill('SIGKILL');
     };
     const t = setTimeout(() => finish('timeout'), TIMEOUT);
     p.stdout.on('data', (d) => {
@@ -61,9 +83,12 @@ function runOne(query) {
         const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
         if (!line) continue;
         let ev; try { ev = JSON.parse(line); } catch { continue; }
-        if (ev.type === 'system' && ev.subtype === 'init' && typeof ev.model === 'string' && ev.model) {
-          model = ev.model;
-          actualModels.add(model);
+        if (ev.type === 'system' && ev.subtype === 'init') {
+          sessionId = ev.session_id;
+          if (typeof ev.model === 'string' && ev.model) {
+            model = ev.model;
+            actualModels.add(model);
+          }
         }
         // 额度用尽、未登录等调用失败：记为 error，不能当成「没触发 skill」
         if (ev.type === 'result' && (ev.is_error || isApiErrorText(ev.result))) return finish('error');
@@ -88,12 +113,20 @@ function runOne(query) {
           const selected = classify(tool.name, tool.json);
           tools.delete(se.index);
           // Read 可能先读 CLAUDE.md 等普通文件；继续观察到 skill 的 SKILL.md 或会话结束。
-          if (selected !== 'none') return finish(selected);
+          if (selected !== 'none') return finish(selected, tool.name);
         }
       }
     });
     p.on('error', () => finish('error'));
-    p.on('close', () => resolve(outcome ?? { got: streamed ? 'none' : 'error', model })); // 一个流事件都没有：进程没正常跑起来
+    p.on('close', (code) => {
+      clearTimeout(t);
+      const result = outcome ?? { got: streamed && code === 0 ? 'none' : 'error', model, evidence: null };
+      if (query.trimStart().startsWith('/') && result.got !== 'error' && result.got !== 'timeout') {
+        const native = nativeSelection(sessionId);
+        if (native) return resolve({ got: native, model, evidence: 'native' });
+      }
+      resolve(result);
+    });
   });
 }
 
@@ -129,6 +162,7 @@ for (const [c, got] of results) {
     ok: ok === got.length,
     expect: c.expect.join('|'),
     got: got.map((result) => result.got).join(','),
+    evidence: got.map((result) => result.evidence),
     actual_models: got.map((result) => result.model),
     query: c.query,
   });

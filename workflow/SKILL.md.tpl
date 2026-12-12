@@ -1,6 +1,6 @@
 ---
 name: workflow
-description: "Entry point for project workflow commands: /workflow, project profile, integration status, PR/MR descriptions, local reports, requirement document views and templates. Routes to dev only when the user explicitly invokes /dev or $dev, requests the dev/full development workflow, or resumes an authorized dev run. Ordinary analysis, code edits, bug fixes, tests, commits and pushes do not start dev or the full workflow. Use the published tool directory for project SQL, code impact and remote configuration queries (查库、查代码影响面、查远程配置). Other explicitly requested skills retain their own entry rules. Triggers: skills 配好了吗 / 项目画像 / workflow status / 写 PR 描述 / 工作流效果怎么样 / workflow report / 看看项目文档 / workflow view / 改模板 / workflow template."
+description: "处理 /workflow 命令、项目画像、集成状态、PR/MR 描述、工作流效果报告、按需求浏览本地工作流产物和工作流模板。通过项目已发布的工具查询数据库、远程配置，或追踪具体代码改动、符号、消息主题的调用方及影响范围。外部 Wiki 或 Confluence 页面摘要、普通架构分析、README 示例解释、代码修改、测试和 Git 操作由当前会话直接处理。仅当用户实际调用 /dev 或 $dev、明确要求完整开发流程或续接已授权的 dev 运行时，才路由到 dev。"
 ---
 
 # Workflow

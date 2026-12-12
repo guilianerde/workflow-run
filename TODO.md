@@ -7,6 +7,11 @@
 1. **按运行反馈精简**：2026-10 起 dev / project-review 交付时记录运行反馈（`workflow-run/feedback/`，见 `workflow/references/feedback.md`）。每轮收两三周，拿 `npx @rowansenne/workflow-run feedback` 的汇总按「常被跳过的步骤」「读不懂 / 做不到的规则」「提问轮数、用户纠正次数」精简 SKILL.md，发版后各项目 upgrade 自动清空，重新收集。
 2. **开发任务的端到端评估**：放进下面「精简 SKILL.md」的前置条件，精简时再做，先 3～5 条（修 bug、工作区已有改动、缺数据库、需求中途变化），看最终 diff、测试结果、越界改动和提问次数。
 
+## Skill 触发评估环境
+
+- 保留空项目作为基线，新增可重复使用的业务样例项目，包含带 `/devQ` 示例的 README、`package.json`、业务源码和测试。
+- 用同一模型、同一组用例和相同的预期结果分别评估两个环境，独立统计触发情况。优先复查 README 示例解释、架构分析和 Confluence 页面摘要，单独记录外部页面是否可访问。
+
 ## 精简 SKILL.md：只写目标、力气、怎么验证和项目特有的规则
 
 - **来源**：Boris Cherny（2026-10-06）https://x.com/bcherny/status/2107565388250874193 ——现在的模型不需要层层搭架子、事事写死，更重要的是说清三件事：要做什么、花多少力气、怎么确认做对了。
