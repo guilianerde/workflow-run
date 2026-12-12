@@ -2,7 +2,7 @@
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)。
 
-## 未发布
+## [3.0.0] - 2026-12-12
 
 - 独立正式审查由 `project-review` 的 R1–R7 逐步下发待办，R7 复用需求报告归档。报告发布与完成登记之间发生中断时，重试校验原轮次，代码变化后可按复审范围交付新版。开发流程的 F7、B5 共用审查任务。已有图运行需用创建时的装配续接。
 - 精简 workflow 和 project-review 入口，按请求读取指引。分发源码检查宿主入口、查询能力的目录结构，拒绝混装。
