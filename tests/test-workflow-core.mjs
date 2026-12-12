@@ -681,3 +681,152 @@ test('安装后的 artifact / run Skills 通过真实模板策略推进同一完
     assert.ok(fs.existsSync(path.join(f.root, f.req.dir, name)), name);
   }
 });
+
+test('安装后的独立审查按 R1–R7 续接，拒绝遗漏和过期证据，按需求归档一次', async t => {
+  const f = flowFixture(t);
+  const install = spawnSync(process.execPath, [path.join(REPO, 'bin/workflow-run.mjs'), '--project-root', f.root,
+    '--envs', 'codex', '--skills', 'project-review', '--skip-db', '--yes'], {
+    encoding: 'utf8', env: { ...process.env, WORKFLOW_RUN_ADMIN: '1' },
+  });
+  assert.equal(install.status, 0, install.stdout + install.stderr);
+  const script = path.join(f.root, '.agents/skills/workflow/scripts/flow.mjs');
+  const flow = (args, data) => JSON.parse(invokeScript(f.root, script, args, data).stdout);
+  put(f.root, 'app.js', 'export const value = 2;');
+  let state = flow(['start', '--workflow', 'project-review', '--context-only'], { task: '审查当前工作分支' });
+  const { id } = state;
+  const reply = (data) => state = flow(['reply', '--context-only', '--id', id, '--request', state.pending.id], data);
+  const select = { base: 'main', depth: '标准', exclude: ['.docnexus/**', '.gitignore', '.ignore'] };
+  const diff = { reviewed: ['app.js'], uncovered: [], summary: '值变更' };
+  const report = { text: fillTemplate('project-review/references/report.md.tpl') };
+  for (const round of [1, 2]) {
+    assert.equal(state.node, 'R1', state.reason);
+    assert.equal(state.status, 'waiting_host', state.reason);
+    assert.doesNotMatch(state.pending.prompt, /报告模板|复核发现/);
+    assert.deepEqual(state.pending.capabilities, []);
+    reply(select);
+    assert.equal(state.node, 'R2', state.reason);
+    assert.equal(state.pending.data.basis.task, '审查当前工作分支');
+    assert.deepEqual(state.pending.data.basis.scope.review.map(f => f.path), ['app.js']);
+    assert.deepEqual(state.pending.capabilities.map(c => c.name), ['workflow.knowledge']);
+    const call = flow(['call', '--id', id, '--request', state.pending.id, '--name', 'workflow.knowledge'], { query: '订单' });
+    assert.equal(call.outputs.documents.skill, 'project-review');
+    reply('调用方只读取数值');
+    assert.equal(state.node, 'R3');
+    assert.deepEqual(state.pending.capabilities, []);
+    if (round === 1) {
+      const denied = invokeScript(f.root, script, ['call', '--id', id, '--request', state.pending.id, '--name', 'workflow.knowledge'], { query: '订单' }, 1);
+      assert.match(denied.stderr, /当前作用域不可见/);
+      reply({ ...diff, reviewed: [] });
+      assert.equal(state.status, 'blocked');
+      assert.match(state.reason, /逐文件/);
+      state = flow(['retry', '--context-only', '--id', id]);
+      assert.equal(state.node, 'R3');
+    }
+    reply(diff);
+    assert.equal(state.node, 'R4', state.reason);
+    assert.deepEqual(flow(['context', '--id', id]), state);
+    assert.match(state.pending.prompt, /review-scope.mjs rules/);
+    reply({ blockers: [], notes: ['无阻塞项'] });
+    assert.equal(state.node, 'R5');
+    reply('无外部消费者');
+    assert.equal(state.node, 'R6');
+    const invalid = invokeScript(f.root, script, ['reply', '--id', id, '--request', state.pending.id], [{ id: '1' }], 1);
+    assert.match(invalid.stderr, /review-findings/);
+    reply([]);
+    assert.equal(state.node, 'R7', state.reason);
+    if (round === 1) {
+      put(f.root, 'app.js', 'export const value = 3;');
+      reply(report);
+      assert.equal(fs.existsSync(path.join(f.root, f.req.dir, 'review.md')), false);
+    }
+  }
+  reply({ text: '# 缺少分支与模板' });
+  assert.equal(state.status, 'blocked');
+  assert.match(state.reason, /分支/);
+  state = flow(['retry', '--context-only', '--id', id]);
+  const requestId = state.pending.id;
+  const rename = fs.renameSync;
+  fs.renameSync = (from, to) => {
+    if (to === path.join(f.root, f.req.dir, 'review.md')) throw new Error('模拟审查发布中断');
+    return rename(from, to);
+  };
+  try {
+    const runner = createWorkflow({ root: f.root }).flows;
+    const blocked = await runner.reply({ id, requestId, reply: report });
+    assert.equal(blocked.status, 'blocked');
+    assert.match(blocked.reason, /模拟审查发布中断/);
+  } finally {
+    fs.renameSync = rename;
+  }
+  const pending = JSON.parse(fs.readFileSync(f.file, 'utf8')).pending_finalization;
+  assert.equal(pending.run.context.flowId, id);
+  put(f.root, 'app.js', 'export const value = 4;');
+  state = flow(['retry', '--context-only', '--id', id]);
+  assert.equal(state.status, 'blocked');
+  assert.match(state.reason, /收尾期间代码变化/);
+  assert.equal(JSON.parse(fs.readFileSync(f.file, 'utf8')).pending_finalization.id, pending.id);
+  put(f.root, 'app.js', 'export const value = 3;');
+  state = flow(['retry', '--context-only', '--id', id]);
+  assert.equal(state.status, 'completed', state.reason);
+  assert.equal(state.outputs.report.path, f.req.dir + '/review.md');
+  assert.equal(fs.readFileSync(path.join(f.root, state.outputs.report.path), 'utf8'), report.text);
+  assert.deepEqual(flow(['reply', '--context-only', '--id', id, '--request', requestId], report), state);
+  const runs = Object.values(JSON.parse(fs.readFileSync(f.file, 'utf8')).runs);
+  assert.equal(runs.length, 1);
+  assert.equal(runs[0].status, 'completed');
+  assert.equal(runs[0].context.flowId, id);
+  assert.deepEqual(runs[0].review.result.coverage.reviewed, ['app.js']);
+});
+
+test('审查报告已经发布但完成状态写入中断，变更代码和范围后可在原图运行重新交付', async t => {
+  const f = flowFixture(t);
+  const install = spawnSync(process.execPath, [path.join(REPO, 'bin/workflow-run.mjs'), '--project-root', f.root,
+    '--envs', 'codex', '--skills', 'project-review', '--yes', '--skip-db'], {
+    encoding: 'utf8', env: { ...process.env, WORKFLOW_RUN_ADMIN: '1' },
+  });
+  assert.equal(install.status, 0, install.stdout + install.stderr);
+  const runner = () => createWorkflow({ root: f.root }).flows;
+  put(f.root, 'app.js', 'export const value = 2;');
+  let state = await runner().start({ workflowId: 'project-review', inputs: { task: '评审当前分支' } });
+  const id = state.id;
+  const reply = async value => state = await runner().reply({ id, requestId: state.pending.id, reply: value });
+  const reviewToDraft = async (exclude, note) => {
+    assert.equal(runner().context(id).node, 'R1');
+    await reply({ base: 'main', depth: '标准', exclude });
+    const reviewed = state.pending.data.basis.scope.review.map(file => file.path);
+    assert.ok(reviewed.includes('app.js'));
+    await reply('核对常量使用方');
+    await reply({ summary: note, reviewed, uncovered: [] });
+    await reply({ blockers: [], notes: [note] });
+    await reply('影响模块内调用方');
+    await reply([]);
+    assert.equal(runner().context(id).step, 'draft');
+  };
+  const excludes = ['.docnexus/**', '.gitignore', '.ignore'];
+  await reviewToDraft(excludes, '核对值 2');
+  const first = fillTemplate('project-review/references/report.md.tpl');
+  const rename = fs.renameSync;
+  fs.renameSync = (from, to) => {
+    if (to === f.file && Object.values(JSON.parse(fs.readFileSync(from, 'utf8')).runs ?? {}).some(r => r.status === 'completed')) {
+      throw new Error('模拟发布成功后完成状态写入中断');
+    }
+    return rename(from, to);
+  };
+  try { await reply({ text: first }); } finally { fs.renameSync = rename; }
+  assert.equal(state.status, 'blocked');
+  assert.match(state.reason, /完成状态写入中断/);
+  const file = path.join(f.root, f.req.dir, 'review.md');
+  assert.equal(fs.readFileSync(file, 'utf8'), first);
+  put(f.root, 'app.js', 'export const value = 3;');
+  state = await runner().retry({ id });
+  await reviewToDraft([...excludes, 'generated/**'], '核对值 3');
+  const second = first + '\n本轮核对值 3。\n';
+  await reply({ text: second });
+  assert.equal(state.status, 'completed', state.reason);
+  assert.equal(state.outputs.report.version, 2);
+  assert.equal(fs.readFileSync(file, 'utf8'), second);
+  assert.equal(fs.readFileSync(path.join(f.root, state.outputs.report.previous), 'utf8'), first);
+  const archive = Object.values(JSON.parse(fs.readFileSync(f.file, 'utf8')).runs).find(r => r.status === 'completed');
+  assert.equal(archive.context.flowId, id);
+  assert.deepEqual(archive.review.snapshot.scope.exclude, [...excludes, 'generated/**']);
+});

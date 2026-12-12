@@ -1,4 +1,5 @@
 import { projectPreflight } from './preflight.mjs';
+import { projectReview, reviewTask } from './project-review.mjs';
 import { devQ } from './devq.mjs';
 import { integrationPlan } from './integration-plan.mjs';
 import { integrationFailed, integrationResults, publishFeatureDelivery, verifyIntegration } from './integration-verification.mjs';
@@ -93,16 +94,16 @@ const featureVerification = {
 };
 const auditInputs = { change: T.change, verification: T.verification };
 function codeReview(prompt) {
-  return { id: 'code.review', prompt, inputs: auditInputs, outputs: { review: T.review }, reply: T.review, idempotent: true,
+  const task = reviewTask(auditInputs, prompt);
+  return { ...task,
     run(ctx, data) {
       if (data.verification.changeDigest !== data.change.digest) return failed('验证证据与收到的变更不匹配');
-      return staleChange(ctx, data.change) ?? wait('host', prompt, data);
+      return staleChange(ctx, data.change) ?? task.run(ctx, data);
     },
-    resume: (ctx, data, review) => staleChange(ctx, data.change) ?? ok({ review }),
+    resume: (ctx, data, review) => staleChange(ctx, data.change) ?? task.resume(ctx, data, review),
   };
 }
-const audit = codeReview('根据 change.summary 检查本轮实际差异和受影响的调用方，对照 verification 的命令与结果核查行为、兼容性及测试覆盖。' +
-  '返回两个字符串数组，blockers 列出影响交付的问题及对应位置，notes 写明审查依据、已有失败和未验证项。');
+const audit = codeReview('根据 change.summary 检查本轮实际差异和受影响的调用方，对照 verification 的命令与结果核查行为、兼容性及测试覆盖。');
 const auditNode = { id: 'code-review', goal: '取得本轮代码的独立审查结论', inputs: auditInputs,
   outputs: { review: T.review }, steps: [step('review', audit, fromNode(auditInputs))], accept };
 
@@ -131,8 +132,7 @@ function delivery(includeReview) {
   const reviewRef = includeReview ? 'review.review' : 'node.review';
   return { id: includeReview ? 'bug-delivery' : 'feature-delivery', goal: '取得绑定当前版本的交付决定，生成交付说明',
     inputs: includeReview ? auditInputs : decision.inputs, outputs: { delivery: T.artifact }, steps: [
-      ...(includeReview ? [step('review', codeReview('对照修复摘要检查实际代码差异，用本轮 verification 核对原复现用例是否恢复，并检查同类调用方的覆盖情况。' +
-        '返回两个字符串数组，blockers 列出影响交付的问题，notes 记录审查依据与未覆盖项。'), fromNode(auditInputs))] : []),
+      ...(includeReview ? [step('review', codeReview('对照修复摘要检查实际代码差异，用本轮 verification 核对原复现用例是否恢复，并检查同类调用方的覆盖情况。'), fromNode(auditInputs))] : []),
       step('choose', decision, { ...fromNode(decision.inputs), review: reviewRef }),
       includeReview ? step('publish', publishDocument('delivery'), { document: 'choose.document' }) :
         step('publish', publishFeatureDelivery, { document: 'choose.document', change: 'node.change', integration: 'node.integration' }),
@@ -217,7 +217,7 @@ export const bug = {
 };
 const hook = id => ({ id, inputs: {}, outputs: {}, idempotent: true, run: () => ok({}) });
 export const builtins = {
-  version: 1, workflows: [feature, bug, devQ], shared: [{ id: 'knowledge', use: queryKnowledge }],
+  version: 1, workflows: [feature, bug, devQ, projectReview], shared: [{ id: 'knowledge', use: queryKnowledge }],
   hooks: [
     { id: 'entryLog', on: 'node.enter', order: 0, use: hook('node.log-entry') },
   ],

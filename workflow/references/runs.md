@@ -32,7 +32,7 @@ node <skills>/workflow/scripts/run.mjs cancel --id <运行id> --expect-revision 
 |---|---|---|
 | `feature` | Step0、F1～F8 | 需要业务清单时在 F2 初判规模、选择完整流程并 bind，先发布 clarification.md；无需清单时在 F3 收尾 requirement.md 前创建 |
 | `bug` | Step0、B1～B5 | B3 首次落盘前初判规模、选择完整流程并 bind；有清单先写 clarification.md，否则先写 requirement.md |
-| `review` | R1～R7（project-review 第 1～7 步） | 独立审查需要落盘且绑定需求后；dev 内部审查不另开运行 |
+| `review` | R1～R7（project-review 第 1～7 步） | 新独立审查按 [代码流程](graph-runner.md) 推进，R7 自动归档。此处只手动续接旧审查，dev 内部审查不另开运行 |
 | `tech` | T0～T4（技术方案 Step 0～4） | 确定需求和分支、绑定后 |
 | `release` | L0～L4（上线方案 Step 0～4） | 确定需求和分支、绑定后 |
 | `wiki` | W0～W2（发布 Step 0～2） | 已有需求产物的 wiki 发布；单独发布其他 Markdown 不强制绑定需求 |

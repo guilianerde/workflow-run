@@ -1,26 +1,26 @@
 # 代码流程运行协议
 
-功能开发从 `feature` 的 F1 进入，缺陷修复从 `bug` 的 B1 进入，快速开发从 `devQ` 的 Q1 进入。项目根目录可直接使用 `workflow-run flow`，已安装的 Skill 使用 `node <skills>/workflow/scripts/flow.mjs` 调用同一个运行器。
+功能开发从 `feature` 的 F1 进入，缺陷修复从 `bug` 的 B1 进入，快速开发从 `devQ` 的 Q1 进入，独立正式审查从 `project-review` 的 R1 进入。项目根目录可直接使用 `workflow-run flow`，已安装的 Skill 使用 `node <skills>/workflow/scripts/flow.mjs` 调用同一个运行器。
 
 原有的 `run.mjs start --workflow <id>`、图运行的 `run.mjs show --id <runId>` 和 `reply`、`continue` 也接入同一运行器。已有检查点调用方可以继续使用原来的 `--kind`、`--size` 和需求索引。
 
 ```sh
 workflow-run flow definitions
-workflow-run flow start --workflow feature --input request.json
+workflow-run flow start --context-only --workflow feature --input request.json
 workflow-run flow list
-workflow-run flow show --id <runId>
+workflow-run flow context --id <runId>
 workflow-run flow call --id <runId> --request <requestId> --name node.nacos --input query.json
-workflow-run flow reply --id <runId> --request <requestId> --input reply.json
-workflow-run flow continue --id <runId>
-workflow-run flow retry --id <runId> --step <stepId>
-workflow-run flow reconcile --id <runId> --operation <operationId> --input receipt.json
+workflow-run flow reply --context-only --id <runId> --request <requestId> --input reply.json
+workflow-run flow continue --context-only --id <runId>
+workflow-run flow retry --context-only --id <runId> --step <stepId>
+workflow-run flow reconcile --context-only --id <runId> --operation <operationId> --input receipt.json
 workflow-run flow link --id <runId> --name <需求名>
 workflow-run flow cancel --id <runId> --reason "用户取消"
 ```
 
 `--input -` 从标准输入读 JSON。`request.json` 可写成 `{"source":{"text":"按编号查询订单"},"check":["npm","test"]}`，也可以提供 `source.wikiUrl`。检查命令以程序和参数组成的数组传入，在项目根实际执行。缺少命令时运行器向用户请求。功能验证需要 Git 工作区。缺陷流程先记录复现用例并观察失败，修复后用同一命令复验。
 
-每个运行有唯一的 `id`。`workflow-run/runs/<id>/state.json` 记录输入、装配版本、访问轮次、步骤实际顺序、共享调用、待办、所选出口和最终输出。新运行从首个启动钩子起落盘。公开文档使用带摘要的路径，文件和版本可从节点输出找到。确定需求名后，`link` 在该需求的 `meta.json` 中登记运行引用。旧需求运行继续使用原来的 [runs.md](runs.md) 协议。
+宿主续接使用 `context`，推进命令加 `--context-only`。需要排查完整运行历史时使用 `show --id <runId>`。每个运行有唯一的 `id`。`workflow-run/runs/<id>/state.json` 记录输入、装配版本、访问轮次、步骤实际顺序、共享调用、待办、所选出口和最终输出。新运行从首个启动钩子起落盘。公开文档使用带摘要的路径，文件和版本可从节点输出找到。确定需求名后，`link` 在该需求的 `meta.json` 中登记运行引用。旧需求运行继续使用原来的 [runs.md](runs.md) 协议。
 
 | 当前状态 | 宿主动作 |
 | --- | --- |
@@ -33,6 +33,22 @@ workflow-run flow cancel --id <runId> --reason "用户取消"
 运行器自己检查答复契约、版本和轮次。需要并发控制的写命令可以附 `--expect-revision`。同一待办提交相同答复可以安全重试。`run.start` 每次运行一次，等待后恢复沿用原 `visitId`，循环或返工重入创建新 `visitId`。外部操作取得 `context.operationId`，可声明 `idempotent: true` 或提供 `recover` 核对中断前的副作用。结果不明确的操作会停下并报告其标识。
 
 核对外部回执后，可通过 `reconcile` 仅对这一笔状态为 `uncertain` 的操作提交 `{"evidence":"实际回执引用","outputs":{...}}`。人工复现的缺陷在 B1 用例中声明 `method: "manual"`，B1 和 B4 均向用户收取当轮代码版本对应的观察及证据引用。
+
+## 独立正式审查
+
+安装 `project-review`，在实际工作分支绑定需求后，用 `flow start --workflow project-review --context-only --input -` 传入 `{"task":"审查当前分支相对 main 的改动"}`。以同一个图运行 ID 查询、答复和续接。对话审查、开发运行内的 F7 和 B5 不另开此流程。
+
+| 节点 | 当前工作和答复 |
+| --- | --- |
+| R1 | 确认工作区基线与深度，返回 `{"base":"main","exclude":[],"depth":"标准"}`。运行器合并画像排除项，固定分支、代码快照和文件范围。 |
+| R2 | 根据改动查阅约定与需求，返回依据摘要字符串。仅此步默认授权 `workflow.knowledge`，输入 `{"query":"改动主题"}`。 |
+| R3 | 按分批计划精读差异。返回 `{summary,reviewed,uncovered}`，每个应审路径须登记且只登记一次。 |
+| R4 | 按适用清单检查，返回与 F7、B5 相同的 `{blockers,notes}` 字符串数组。 |
+| R5 | 核对实际受影响的调用方，返回影响面与证据字符串。 |
+| R6 | 复核并返回结构化发现数组。没有发现时返回 `[]`。 |
+| R7 | 提交 `{"text":"报告正文"}`。代码或基线变化时回 R1。成功后读取 `outputs.report`，交付正式报告。 |
+
+图运行负责进度。R7 发布时按 `context.flowId` 关联需求中的归档记录，复用现有交接、模板校验与 finalize。遇到其他未结束的独立审查时先核对该记录，禁止挪用。草稿不合格时重试 `draft`。正式报告写入中断时，`retry` 用已保存的草稿和原操作标识恢复 `publish`，若此时快照已变则保留原收尾待办，先核对再决定恢复或中止。已有的旧审查按 [runs.md](runs.md) 续接。
 
 ## 功能开发 F4A 联调方案
 

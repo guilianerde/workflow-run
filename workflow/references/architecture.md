@@ -1,31 +1,32 @@
 # 架构、模块边界与统一读取模型
 
-新开发与修复由代码运行器加载流程装配。查询能力单元、独立入口和共享挂载按本文与[运行协议](graph-runner.md)执行。下文的分支元信息与文档门禁也服务于历史运行。
+功能开发、缺陷修复、快速开发和独立正式审查由代码运行器加载流程装配。查询能力单元、独立入口和共享挂载按本文与[运行协议](graph-runner.md)执行。下文的分支元信息与文档门禁也服务于历史运行。
 
 内部程序调用的方法、错误与暂定边界见 [core-api.md](core-api.md)。
 
 ## 安装分发与运行
 
-安装接入在 `bin/`；各 Skill 的 SKILL.md 与 references 定义流程步骤、确认点和调用时机；`workflow/lib/` 承担共享规则与数据读写；`workflow/scripts/` 保留既有命令和导出入口。数据库、代码图谱、wiki、Nacos 的执行与凭据仍在各自能力目录。`shared/` 只分发参考文档，运行共享代码随 workflow 的 lib 一起安装。宿主代理执行规则与命令，workflow-run 不提供常驻的 Agent 调度服务。
+安装接入在 `bin/`；代码流程的步骤、确认点与调用时机在 `workflow/flows/` 装配，SKILL.md 和 references 负责入口与方法指引；`workflow/lib/` 承担共享规则与数据读写；`workflow/scripts/` 保留既有命令和导出入口。数据库、代码图谱、wiki、Nacos 的执行与凭据仍在各自能力目录。`shared/` 只分发参考文档，运行共享代码随 workflow 的 lib 一起安装。宿主代理执行规则与命令，workflow-run 不提供常驻的 Agent 调度服务。
 
-`bin/skills.mjs` 从各目录的 `skill.json` 发现当前 9 个 skills，以 `requires` 展开必需依赖，`optional` 标记可选协作；`userFiles` 决定升级保留范围，`templates` 声明知识模板，`docnexus` 声明分类。`package.json.files` 决定 npm 分发内容。默认在 `.agents/skills/` 安装完整文件，其他环境逐 skill 建相对链接；`--copy` 或链接失败时改用拷贝。安装清单记录分发文件 hash，手改文件升级前备份，用户配置不覆盖。
+`bin/skills.mjs` 从各目录的 `skill.json` 发现可安装单元，以 `requires` 展开必需依赖，`optional` 标记可选协作；`userFiles` 决定升级保留范围，`templates` 声明知识模板，`docnexus` 声明分类。`package.json.files` 决定 npm 分发内容。默认在 `.agents/skills/` 安装完整文件，其他环境逐 skill 建相对链接；`--copy` 或链接失败时改用拷贝。安装清单记录分发文件 hash，手改文件升级前备份，用户配置不覆盖。
 
-完整工作流安装时接入 DocNexus。只选 Nacos、数据库或代码图谱时，各工具按自己的配置和运行条件工作。DocNexus 自带的入口、召回等 skills 单独链接给宿主，不计入本包的 9 个 skills。
+完整工作流安装时接入 DocNexus。只选 Nacos、数据库或代码图谱时，各工具按自己的配置和运行条件工作。DocNexus 自带的入口、召回等 skills 单独链接给宿主，独立于本包的安装单元。
 
 ## 能力单元与其他未挂载能力
 
 查询单元在固定的 `capability.mjs` 中导出执行模块，可选的 `standalone.mjs` 提供用途和指引。项目在 `workflow-run/assembly.mjs` 具名导出独立发布清单 `standalone`。流程内由 `shared` 挂载提供候选能力，只有步骤 `uses` 中的名称可以调用。当前宿主待办通过 `pending.capabilities` 返回同一集合。
 
-## 两条执行路径
+## 执行路径
 
 | 请求 | 调用路径 | 状态归属 |
 |---|---|---|
-| 开发、正式审查、技术 / 上线方案 | 宿主 → 流程 skill → workflow/scripts → workflow/lib；按需调用能力型 skills 或 DocNexus | 正式需求产物与 meta.json；按执行协议记录 runs |
+| 开发与独立正式审查 | 宿主入口 → flow.mjs → 运行器 → 当前待办 | `workflow-run/runs/<id>/state.json`。审查报告由 R7 统一归档到需求目录 |
+| 技术方案、上线方案、Wiki 发布 | 独立入口 → 对应脚本与确认步骤 | 需求产物沿用 meta.json 中的 tech、release、wiki 运行 |
 | 读取 Nacos 参数 | 宿主 → workflow 工具目录 → 已发布的 nacos-config → 所选 Nacos 配置接口 | 默认仅返回脱敏快照，不绑定需求、不创建运行、不落盘原文 |
 
 流程代码可按名调用挂载模块并记录当轮子操作。Agent 也可使用独立入口提交调查材料。B2 的 Nacos 示范装配将查询直接交给根因分析并校验当轮证据。
 
-dev / project-review 的 SKILL.md 只保留触发边界、门禁、步骤路由、必要命令和结果去向。方法细节按阶段保存在各自 references 中，进入阶段前只读对应小节，避免开工加载全部方法。F1～F8、B1～B5 与审查第 1～9 步编号不变；报告选择、快速通道、完成标记等关键约束在入口可见，具体执行仍由阶段说明和共享状态协议约束。
+开发与审查入口按当前待办加载方法。独立正式审查由 R1～R7 推进，交付后的沉淀与反馈按需处理。开发运行的 F7、B5 复用审查任务与答复契约，保留各自的快照和交付检查。
 
 dev 的入口要求显式流程授权：实际调用 `/dev` / `$dev`、点选 skill 或明确要求 dev / 完整开发工作流。普通分析、修改、修复、测试和 Git 操作不会经 workflow 自动转进 dev；旧运行与绑定也不构成启动授权。Codex 的 `dev/agents/openai.yaml` 关闭隐式调用，skill 本文在任何开工命令前检查入口；安装器把同一边界写进所选环境的项目说明。已授权同任务按阶段续接，当前独立分析 / 提交请求不重启或自行推进阶段。
 

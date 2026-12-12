@@ -1,6 +1,6 @@
 # 维护、测试与发布
 
-新流程的运行器位于 `workflow/core/runner.mjs`，内置装配位于 `workflow/flows/`。[架构与挂载协议](workflow-node-plugin-architecture.md)
+新流程的运行器位于 `workflow/core/runner.mjs`，内置装配位于 `workflow/flows/`。[架构与挂载协议](workflow-node-plugin-architecture.md) · [动态控制面验收记录](workflow-control-acceptance.md)
 
 修改挂载或声明规则前，先取得用户对范围和具体方案的两次明确确认。[核心规则变更](workflow-node-plugin-architecture.md#核心规则变更)
 
@@ -17,7 +17,7 @@
 | 部分 | 代码位置 | 职责 |
 | --- | --- | --- |
 | 安装分发 | `bin/`、各 skill 的 `skill.json` | 自动发现 skills，展开 `requires` 依赖，安装 / 链接、升级、卸载、自检；保留用户配置 |
-| 流程规则 | 各 skill 的 `SKILL.md.tpl`、`references/` | 安装后生成 `SKILL.md`；定义触发边界、阶段、确认点和按需读取的细节 |
+| 流程与入口 | `workflow/flows/`、各 Skill 的 `SKILL.md.tpl`、`references/` | 代码流程按步骤下发待办，宿主入口负责触发边界和按需读取指引 |
 | 命令入口 | `workflow/scripts/` | 画像、需求、运行、审查范围、产物收尾、模板、知识检索与报告等命令 |
 | 共享核心 | `workflow/lib/` | 路径和数据模型、统一读取快照、元信息锁、版本、运行门禁、代码证据与可恢复收尾 |
 | 能力型 skills | `code-graph/`、`database-query/`、`md-to-wiki/`、`nacos-config/` | 各自执行代码图谱查询、SQL、wiki 读写或 Nacos 只读查询，连接与凭据留在对应目录 |
@@ -109,14 +109,19 @@ workflow-run（安装器仓库）/
 ├── dev/
 │   ├── SKILL.md.tpl · skill.json
 │   └── references/                    # plan-template.md（方案模板）、delivery-template.md（交付模板）
+├── devq/
+│   ├── SKILL.md.tpl · skill.json
+│   └── scripts/start.mjs
 ├── project-review/
 │   ├── SKILL.md.tpl · skill.json
 │   └── references/                    # checklist.md.tpl、report.md.tpl（报告模板）、diff-strategy.md
 ├── code-graph/
-│   ├── SKILL.md.tpl · skill.json
+│   ├── capability.mjs · standalone.mjs · skill.json
 │   └── scripts/cg.mjs                 # 调 CodeGraph 库 + 扫源码补 MQ / 定时任务 / XML 表
+├── nacos-config/
+│   └── capability.mjs · standalone.mjs · skill.json
 ├── database-query/
-│   ├── SKILL.md.tpl · skill.json
+│   ├── capability.mjs · standalone.mjs · skill.json
 │   ├── scripts/query.mjs              # 只读查询执行与表结构导出
 │   └── references/                    # config.example.json、schema.md.tpl
 ├── md-to-wiki/
@@ -143,9 +148,23 @@ workflow-run（安装器仓库）/
 
 * SKILL.md 只保留主流程，细节放在各自的 `references/`，agent 需要时再读，减少每次触发占用的上下文。
 
+## 新增入口、能力或步骤指引
+
+先判断用户是否需要单独发起一项工作，还是某个步骤只需要执行工具或参考材料。按用途选择现有结构。
+
+| 用途 | 当前实现 | 接入位置 |
+| --- | --- | --- |
+| 路由与项目命令 | `workflow` | 保留轻量宿主入口。新增用户入口时同步维护 [能力地图](../workflow/references/routing.md)。 |
+| 有独立进度的代码流程 | `dev` 对应 feature、bug，`devq` 对应 devQ，`project-review` 对应正式审查 | 在 `workflow/flows/` 装配并由 `index.mjs` 注册，入口用 `--context-only`，续接读取当前待办。 |
+| 独立文档与发布流程 | 技术方案 `create-tech-md-doc`、上线方案 `create-release-md-doc`、发布 `md-to-wiki` | 保留各自的 `SKILL.md.tpl` 和已有 tech、release、wiki 检查点。仅校验 Markdown 不发起发布，上传前仍需确认目标和版本。 |
+| 可复用的查询能力 | `code-graph`、`database-query`、`nacos-config` | `skill.json` 指定 `capability.module`，执行实现放 `capability.mjs`。可选 `standalone.mjs` 提供独立指引，项目显式发布。流程内按 `shared` 和步骤 `uses` 授权。 |
+| 只供步骤使用的方法 | 审查清单、分批策略、PRD 读取、差异采集 | 单个 Skill 使用时放 `references/`，多处共用时放 `shared/` 并由使用方声明。仅在对应步骤引用，无独立入口。 |
+
+`bin/skills.mjs` 在扫描分发源码时检查入口文件与清单是否一致，拒绝宿主入口和能力模块混装。新增入口时运行 `node --test tests/test-skills-meta.mjs tests/test-standalone-declarations.mjs`，检查用途、装配、依赖和独立发布行为。项目自定义装配继续遵循[现有挂载规则](workflow-node-plugin-architecture.md)。
+
 ## skill.json
 
-每个 skill 目录下有一份 `skill.json`，是这个 skill 元数据的唯一来源：
+每个可安装目录由一份 `skill.json` 登记名称、依赖和资源。下面以技术方案为例。
 
 ```json
 {
@@ -185,7 +204,7 @@ workflow-run（安装器仓库）/
 
 当前依赖关系：`workflow` Skill 负责入口编排，其 `lib/` 提供共享核心（项目配置、需求、运行、文档与产物模型），`scripts/` 保留对外命令路径；`dev`、`project-review`、两个文档 skill 依赖它；`dev` 还依赖 `project-review`（自审必做，要读它的审查清单）；`md-to-wiki` 自动带上 workflow，Nacos、数据库和代码图谱按各自清单独立安装；wiki 凭据只由 `md-to-wiki` 的脚本读取，其他 skill 拉 PRD 统一调用 `upload.mjs get`。
 
-dev 与 project-review 的 SKILL.md 保留门禁、步骤路由、必要命令和结果去向；进入阶段前才读取对应 reference 的小节。dev 的开工、调研方案、实现验证、审查交付和缺陷修复分开加载；审查的方法、复核、报告与后续也分开加载。完整流程的步骤编号、用户选择、运行状态与正式产物规则沿用原协议，必守规则不藏在脚本注释中。
+新开发和审查运行由代码决定当前节点与待办。独立审查 R1–R7 的具体答复和归档方式见[运行指引](../workflow/references/graph-runner.md#独立正式审查)。
 
 状态查询、文档视图、效果报告和 PR 描述共用 `workflow/lib/workspace-read.mjs` 的单次命令内存快照，正文与元信息采集一次，使用统一解析规则。需求绑定、运行状态和已登记版本来自 `meta.json`；正文、文档头和发布记录来自 Markdown，派生产物索引由显式 `reindex` 重建。`list` 与 `which` 只读，`reindex` 不修改 versions、runs、revision、批准、证据或正文，绑定使用 `bind`。跨项目视图仍展示全部服务，分支查询和效果报告默认当前项目；`--all-branches` 保持同路径工作区优先，Git 中的版本信息从同一引用读取。异常数据通过 diagnostics 报告，可读的正文仍展示，读取不修复或覆盖元信息。边界与数据归属详见 [内部架构](../workflow/references/architecture.md)，程序接口见 [core-api.md](../workflow/references/core-api.md)。
 

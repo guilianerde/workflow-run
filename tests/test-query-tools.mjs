@@ -149,6 +149,10 @@ test('Nacos 试验：独立安装和真实 CLI 查询，显式挂载后按 B2 �
   assert.deepEqual(await directory(), []);
   const authorized = await loadRunner(p.root);
   const waiting = await reproduce(authorized);
+  const [capability] = waiting.pending.capabilities;
+  assert.deepEqual(waiting.pending.capabilities.map(c => c.name), ['node.nacos']);
+  assert.equal(capability.guide, listed.guide);
+  assert.equal(Object.hasOwn(capability, 'instructions'), false);
   const [lookup, repeated] = await Promise.all([hostCall(waiting), hostCall(waiting)]);
   assert.deepEqual(lookup, repeated);
   assert.deepEqual(lookup.outputs.result.values, direct.values);
@@ -160,6 +164,7 @@ test('Nacos 试验：独立安装和真实 CLI 查询，显式挂载后按 B2 �
   assert.notEqual(fresh.operationId, lookup.operationId);
   const next = await reply(authorized, waiting, { cause: '远程开关关闭', scope: '下单', evidence: 'flags.json' });
   assert.equal(next.visits.at(-1).key, 'B3');
+  assert.ok(!JSON.stringify(authorized.context(next.id)).includes(listed.guide));
   await assert.rejects(hostCall(waiting), /当前宿主待办/);
   assert.equal(requests.length, callsBefore + 2);
 

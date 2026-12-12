@@ -164,6 +164,22 @@ export function reviewInputs(run) {
   return { facts, requirement: run.artifacts?.requirement ?? null, scope: run.scope, plan: run.artifacts?.plan ?? null, validation: run.validation ?? null };
 }
 
+export function assertReviewCoverage(scope, coverage) {
+  const covered = [...coverage.reviewed, ...coverage.uncovered];
+  const expected = scope.review.map((f) => f.path);
+  if (new Set(covered).size !== covered.length || expected.length !== covered.length || expected.some((p) => !covered.includes(p))) throw new Error('审查覆盖范围必须逐文件对应交接材料，未审完的放入 uncovered');
+}
+
+export function assertReviewFindings(findings) {
+  const ids = new Set();
+  for (const f of findings) {
+    if (!f.id || ids.has(f.id) || !['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'].includes(f.severity) || !['confirmed', 'pending'].includes(f.verification)
+      || (f.scope !== undefined && !['in_scope', 'outside'].includes(f.scope))
+      || !f.file || !Number.isInteger(f.line) || f.line < 1 || !f.summary?.trim()) throw new Error('审查问题需要唯一 id、severity、verification、file、正整数 line 与 summary');
+    ids.add(f.id);
+  }
+}
+
 export function reviewEvidence(root, req, run, packet, result, contents, getSnapshot = snapshotReader(root, run)) {
   if (!packet || packet.run_id !== run.id || packet.revision > run.revision || packet.inputs !== hash(JSON.stringify(reviewInputs(run)))) throw new Error('审查交接材料不属于当前运行内容，请重新生成 handoff');
   const snapshot = assertSnapshot(root, run, packet.snapshot, getSnapshot);
@@ -174,16 +190,8 @@ export function reviewEvidence(root, req, run, packet, result, contents, getSnap
   if (result.mode === 'skipped' && (result.findings.length || result.coverage.reviewed.length)) {
     throw new Error('用户选择跳过审查时，findings 和 coverage.reviewed 必须为空');
   }
-  const covered = [...result.coverage.reviewed, ...result.coverage.uncovered];
-  const expected = packet.scope.review.map((f) => f.path);
-  if (new Set(covered).size !== covered.length || expected.length !== covered.length || expected.some((p) => !covered.includes(p))) throw new Error('审查覆盖范围必须逐文件对应交接材料，未审完的放入 uncovered');
-  const ids = new Set();
-  for (const f of result.findings) {
-    if (!f.id || ids.has(f.id) || !['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'].includes(f.severity) || !['confirmed', 'pending'].includes(f.verification)
-      || (f.scope !== undefined && !['in_scope', 'outside'].includes(f.scope))
-      || !f.file || !Number.isInteger(f.line) || f.line < 1 || !f.summary?.trim()) throw new Error('审查问题需要唯一 id、severity、verification、file、正整数 line 与 summary');
-    ids.add(f.id);
-  }
+  assertReviewCoverage(packet.scope, result.coverage);
+  assertReviewFindings(result.findings);
   const report = receipt(root, req, run, 'review', contents);
   return { snapshot, inputs: packet.inputs, report_hash: report.hash, report_version: report.version, result, at: new Date().toISOString() };
 }

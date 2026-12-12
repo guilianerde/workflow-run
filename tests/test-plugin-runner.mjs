@@ -564,7 +564,7 @@ test('同一查询模块可作步骤和共享能力，新增路线只修改装�
   extra.nodes[0].use.outputs={value:text};extra.nodes[0].expose={value:'consume.value'};
   const core={...builtins,workflows:[...builtins.workflows,extra],shared:[...builtins.shared,{id:'lookup',use:query}]};
   const runner=createRunner({root:rootFor(t),core});
-  assert.deepEqual(runner.definitions().map(f=>f.id),['feature','bug','devQ','custom']);
+  assert.deepEqual(runner.definitions().map(f=>f.id),['feature','bug','devQ','project-review','custom']);
   query.run=()=>{throw new Error('已经编译的运行不能被外部声明对象更改');};
   const s=await runner.start({workflowId:'custom'});
   assert.equal(s.outputs.value,'item+item+item');

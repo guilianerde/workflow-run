@@ -45,7 +45,7 @@ git diff <main>...<dev> --name-only -G '@Transactional|synchronized|Lock\b|@Vers
 
 一个人拿着整份清单从头扫到尾，清单越长、diff 越大，后面的维度越容易被草草带过。改动大时可以让几个子 agent 各盯一类问题，同时看同一份 diff。它比分批精读慢、用量多几倍，所以**三个条件都满足才询问本轮分角度查找方式**：
 
-1. 审查深度是**深审**（见 SKILL.md 第 1 步）；
+1. 审查深度是**深审**（见 review-method.md 第 1 步）；
 2. 规模属于上表的「更大」（排除后 > 30 个文件或 > 1500 行改动）；
 3. 当前环境能派子 agent / 子任务（Claude Code 的 Agent 工具、Codex / Qwen Code 的子 agent 等）。
 

@@ -60,6 +60,7 @@ npx @rowansenne/workflow-run@latest --envs codex --skills "nacos-config,database
 - **缺陷修复（`/dev --bug`，B1–B5）**：复现故障并记录失败证据 → 定位根因和影响范围 → 修复 → 用原用例复验 → 审查并选择修复或交付。
 
 - **快速开发（`/devQ`，Q1–Q4）** 明确任务 → 实现改动 → 逐项验证 → 审查与交付。范围变化回 Q1，修复回 Q2，保存同一个运行 ID。
+- **独立正式审查（`project-review`，R1–R7）** 确定范围 → 建立需求对照 → 精读差异 → 检查清单 → 分析影响 → 复核 → 归档报告。单文件问答无需建运行。[审查启动与续接](workflow/references/graph-runner.md#独立正式审查)
 
 用户显式选择要启动的流程。普通修改、测试和提交请求直接处理。会话中断后可用 `/workflow resume <运行ID>` 查看并处理保存的待办。
 

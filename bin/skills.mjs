@@ -27,10 +27,26 @@ export const validCategory = (c) => typeof c === 'string' && c.length >= 1 && c.
 export function loadSkills(tplDir) {
   const skills = [];
   for (const d of fs.readdirSync(tplDir, { withFileTypes: true })) {
+    if (!d.isDirectory()) continue;
+    const has = name => fs.statSync(path.join(tplDir, d.name, name), { throwIfNoEntry: false })?.isFile() ?? false;
     const f = path.join(tplDir, d.name, SKILL_META);
-    if (!d.isDirectory() || !fs.existsSync(f)) continue;
+    const host = has('SKILL.md.tpl');
+    const module = has('capability.mjs');
+    const standalone = has('standalone.mjs');
+    if (!has(SKILL_META)) {
+      if (host || module || standalone) throw new Error(`${d.name} 缺少 skill.json`);
+      continue;
+    }
     const m = JSON.parse(fs.readFileSync(f, 'utf8'));
     if (m.name !== d.name) throw new Error(`${d.name}/${SKILL_META} 的 name（${m.name}）与目录名不一致`);
+    if (has('SKILL.md')) throw new Error(`${d.name} 源目录不能直接分发 SKILL.md`);
+    if (Object.hasOwn(m, 'capability')) {
+      if (host) throw new Error(`${d.name} 能力单元不能同时提供 SKILL.md.tpl`);
+      if (!module || m.capability?.module !== 'capability.mjs') throw new Error(`${d.name} 能力单元需要 capability.mjs`);
+    } else {
+      if (module || standalone) throw new Error(`${d.name} 缺少 capability.module 声明`);
+      if (!host) throw new Error(`${d.name} 宿主入口缺少 SKILL.md.tpl`);
+    }
     skills.push({ order: 999, requires: [], optional: [], shared: [], userFiles: {}, templates: [], docnexus: null, ...m });
   }
   return skills.sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));

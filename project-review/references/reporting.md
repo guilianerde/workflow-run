@@ -1,16 +1,20 @@
 # 报告、运行状态与后续
 
-独立审查开工时只读运行状态；dev 内部调用先读调用约定；进入第 7～9 步时再读报告与后续操作。
+## 独立正式报告
 
-## 运行状态
+新审查由 `flow.mjs` 保存每轮待办。R7 按下文 Output Template 生成草稿，使用 `node <skills>/workflow/scripts/resolve.mjs template project-review report.md` 取得模板。元信息填本轮实际分支、深度和审查方式，DocNexus 先写「未询问」。用 `node <skills>/workflow/scripts/lint-doc.mjs <草稿> --skill project-review --facts` 核对事实，未确认事项单列。向运行器提交 `{"text":"完整报告 Markdown"}`。运行器核对快照和覆盖记录，按需求归档并返回路径。不要手工创建另一份审查运行或重复 finalize。交付后按第 8、9 步处理。
 
-独立运行且确定要落盘完整报告时，先确定目标分支与需求名、绑定需求，按 `<skills>/workflow/references/runs.md` 用 kind `review` 创建／恢复运行，R1～R7 对应 SKILL.md 第 1～7 步；每步完成、等待用户或受阻时保存。报告落盘、自检并交给用户后，将 R7 标 completed 并 complete，记录“已完成”和完成时间。可选沉淀、反馈与后续动作按原规则处理。灵活模式只在对话里审查时不创建运行；dev 内部调用也不另起运行，由 dev 主 agent 用 finalize 把报告和证据记录到 F7／B5。正式 review 的交接快照与收尾命令见 `<skills>/workflow/references/execution.md`。
+## 旧运行状态
 
-## dev 内部调用
+独立运行且确定要落盘完整报告时，先确定目标分支与需求名、绑定需求，按 `<skills>/workflow/references/runs.md` 用 kind `review` 创建／恢复运行，R1～R7 对应 review-method.md 第 1～5 步、verification.md 复核和本文报告步骤；每步完成、等待用户或受阻时保存。报告落盘、自检并交给用户后，将 R7 标 completed 并 complete，记录“已完成”和完成时间。可选沉淀、反馈与后续动作按原规则处理。灵活模式只在对话里审查时不创建运行；dev 内部调用也不另起运行，由 dev 主 agent 用 finalize 把报告和证据记录到 F7／B5。正式 review 的交接快照与收尾命令见 `<skills>/workflow/references/execution.md`。
+
+## 旧版 dev 交接包
 
 由主 agent 先让用户选择子 agent、当前 agent 或跳过。选子 agent 时由未参与本轮实现的 agent 执行第 1～7 步；选当前 agent 时执行相同步骤并如实署名。完整流程必须落盘结果（零发现也写），选择跳过时只落盘未审查记录，不使用下文「灵活模式」免落盘；S 快速通道不落盘，不适用本节。跳过第 8～9 步，沉淀与反馈由 dev 交付时统一处理。只审代码、写 tmp 报告草稿和结构化结果，交回 dev 主 agent finalize；不修改业务代码、不生成 `delivery.md`、不提交。元信息写「未询问（由 dev 交付统一处理）」，不将 F8 的交付沉淀结果复制到内部审查报告；缺少本轮交付说明是正常时序，需求、已确认决定和验证结果以 dev 交接为准，旧交付说明只作历史参考。报告完成后交回主 agent，由主 agent 询问用户修复或交付。
 
-## 第 7 步 — 输出报告（dev 完整流程的自审同样执行本步，只跳过第 8～9 步）
+## 第 7 步 — 输出报告
+
+新流程按上文「独立正式报告」提交。以下手动收尾命令仅适用于旧运行和旧版 dev 交接包。
 
 尚未发起沉淀询问时，报告元信息先写「未询问」。按报告模板输出（`node <skills>/workflow/scripts/resolve.mjs template project-review report.md` 取 `path`），按 `<skills>/workflow/references/execution.md`「自动审查交接」生成交接 JSON，返回报告草稿与 packet.result_schema 对应的结果；范围逐文件登记。独立 review 用本运行 finalize；dev 内部由主 agent finalize，同样验证报告仍对应当前代码、方案和验收。落盘规则见 Artifact Location。
 
@@ -31,7 +35,7 @@
 
 > 灵活模式：单文件 / 小改动只在对话里回复时，可以直接列 findings，不必套完整模板；但每个结论必须指向真实文件+行号并引用代码，不得用"应该/大概"下结论，CRITICAL / HIGH 按用户选择复核。落盘的报告一律用模板。
 
-## Artifact Location
+## Artifact Location（旧运行手动收尾）
 
 本节只适用于工作流生成的审查报告。用户只是让看一眼、问个问题，或让写一份不进入需求归档的分析、草稿时，产物默认放项目根的 `workflow-run/other/`（需要时创建，可按主题建子目录），不 `bind`、不调 `run.mjs`，也不写需求 `meta.json`；用户明确指定路径时以用户为准。走本 skill 正式流程产出的审查报告仍按下面的规则归档。
 

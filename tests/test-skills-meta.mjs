@@ -3,6 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
+import { builtins } from '../workflow/flows/index.mjs';
 import { fileURLToPath } from 'node:url';
 import { loadSkills, deriveMeta, validCategory, TEMPLATE_CATEGORY } from '../bin/skills.mjs';
 
@@ -12,7 +14,64 @@ const meta = deriveMeta(skills);
 const hostSkills = skills.filter(s => !s.capability);
 const read = (f) => fs.readFileSync(path.join(REPO, f), 'utf8');
 
-test('每个 skill 有 SKILL.md.tpl，frontmatter name 与目录名一致', () => {
+test('源码目录区分宿主入口、能力单元和纯指引，拒绝混装和孤立声明', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'skill-layout-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const dir = path.join(root, 'sample');
+  fs.mkdirSync(dir);
+  const put = (name, data = '') => fs.writeFileSync(path.join(dir, name), data);
+  const remove = name => fs.unlinkSync(path.join(dir, name));
+  const meta = fields => put('skill.json', JSON.stringify({ name: 'sample', ...fields }));
+  put('guide.md');
+  assert.deepEqual(loadSkills(root), []);
+  put('SKILL.md.tpl');
+  assert.throws(() => loadSkills(root), /缺少 skill.json/);
+  meta({});
+  assert.equal(loadSkills(root).length, 1);
+  put('standalone.mjs');
+  assert.throws(() => loadSkills(root), /capability.module/);
+  meta({ capability: { module: 'capability.mjs' } });
+  assert.throws(() => loadSkills(root), /不能同时/);
+  remove('SKILL.md.tpl');
+  assert.throws(() => loadSkills(root), /需要 capability.mjs/);
+  put('capability.mjs');
+  assert.equal(loadSkills(root).length, 1);
+  remove('standalone.mjs');
+  assert.equal(loadSkills(root).length, 1);
+  put('SKILL.md');
+  assert.throws(() => loadSkills(root), /不能直接分发/);
+  remove('SKILL.md');
+  remove('capability.mjs');
+  meta({});
+  assert.throws(() => loadSkills(root), /缺少 SKILL.md.tpl/);
+});
+
+test('每个宿主入口有明确用途，代码流程与入口对应，步骤指引不注册为 Skill', () => {
+  const flows = { dev: ['feature', 'bug'], devq: ['devQ'], 'project-review': ['project-review'] };
+  const documents = { 'create-tech-md-doc': 'tech', 'create-release-md-doc': 'release', 'md-to-wiki': 'wiki' };
+  assert.deepEqual(hostSkills.map(s => s.name).sort(), ['workflow', ...Object.keys(flows), ...Object.keys(documents)].sort());
+  assert.deepEqual(builtins.workflows.map(f => f.id).sort(), Object.values(flows).flat().sort());
+  const routes = read('workflow/references/routing.md');
+  for (const name of Object.keys({ ...flows, ...documents })) {
+    assert.ok(routes.includes('`' + name + '`'), name);
+    const entry = read(name + '/SKILL.md.tpl');
+    if (documents[name]) {
+      assert.ok(entry.includes('kind `' + documents[name] + '`'), name);
+    } else {
+      assert.match(entry, /--context-only/);
+      const start = name === 'devq' ? read('devq/scripts/start.mjs') : entry;
+      for (const flow of flows[name]) assert.ok(start.includes('--workflow ' + flow) || start.includes("workflowId: '" + flow + "'"), flow);
+    }
+  }
+  for (const dir of ['shared', 'workflow/flows', ...skills.map(s => s.name + '/references')]) {
+    if (!fs.existsSync(path.join(REPO, dir))) continue;
+    for (const file of fs.readdirSync(path.join(REPO, dir), { recursive: true })) {
+      assert.doesNotMatch(path.basename(file), /^(?:skill\.json|SKILL\.md(?:\.tpl)?|(?:capability|standalone)\.mjs)$/, dir + '/' + file);
+    }
+  }
+});
+
+test('每个宿主 skill 有 SKILL.md.tpl，frontmatter name 与目录名一致', () => {
   assert.ok(skills.length >= 7);
   for (const s of hostSkills) {
     const md = read(`${s.name}/SKILL.md.tpl`);
