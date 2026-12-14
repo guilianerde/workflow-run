@@ -58,4 +58,4 @@ export function main(argv) {
   }
 }
 const invoked = process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url));
-if (invoked) process.exit(main(process.argv.slice(2)));
+if (invoked) process.exitCode = main(process.argv.slice(2));

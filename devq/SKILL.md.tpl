@@ -7,7 +7,7 @@ description: "启动快速开发流程，完成任务确认、实现、验证和
 
 用户在消息开头实际输入完整命令词 `/devQ` 时，将其后的原文作为任务。仅有命令时先询问任务。文档里的命令示例和普通开发请求按原意处理。
 
-在项目根用 `node <skills>/devq/scripts/start.mjs --context-only -`，从标准输入传入任务原文，保存返回的运行 ID。后续按同一 ID 处理 `workflowId` 为 `devQ` 的运行。运行器通过 `pending.prompt` 和 `pending.data` 说明本轮工作和答复格式。
+在项目根用 `node <skills>/devq/scripts/start.mjs --context-only -`，从标准输入传入任务原文，保存返回的运行 ID。后续按同一 ID 处理 `workflowId` 为 `devQ` 的运行。运行器通过 `pending.prompt`、`pending.guides` 和 `pending.data` 说明本轮工作和答复格式。
 
 宿主待办需要查询时，用 `flow.mjs call --id <runId> --request <requestId> --name <当前限定名> --input -` 传入命名输入，从 `outputs` 取结果。如返回子待办，先处理子待办，再答复原步骤。
 

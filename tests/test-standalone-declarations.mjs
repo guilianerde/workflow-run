@@ -16,7 +16,7 @@ test('结构声明、项目发布和调用契约在同一进程重新装配时�
     fs.writeFileSync(path.join(dir, 'skill.json'), JSON.stringify({ name: path.basename(dir), capability: { module: 'capability.mjs' } }));
     fs.writeFileSync(path.join(dir, 'capability.mjs'), `
       const text = {id:'text',version:1,validate: x => typeof x === 'string'};
-      export default {id:${JSON.stringify(id)},inputs:{value:text},outputs:{value:text},run(ctx,x){return {status:'ok',outputs:x}}};`);
+      export default {id:${JSON.stringify(id)},version:1,inputs:{value:text},outputs:{value:text},run(ctx,x){return {status:'ok',outputs:x}}};`);
   };
   install(sample, 'echo');
   fs.writeFileSync(path.join(sample, 'guide.md'), '返回输入');

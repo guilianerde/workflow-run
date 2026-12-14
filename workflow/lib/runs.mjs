@@ -18,6 +18,8 @@ export const FLOWS = {
   release: ['L0', 'L1', 'L2', 'L3', 'L4'],
   wiki: ['W0', 'W1', 'W2'],
 };
+// 图运行已记录每个业务步骤。需求档案只追踪这一次发布事务。
+const stagesOf = run => run.archiveOnly ? ['archive'] : FLOWS[run.kind];
 export const STATUS_LABELS = { running: '进行中', waiting_user: '等待用户', blocked: '受阻', completed: '已完成', cancelled: '已取消' };
 const terminal = (s) => s === 'completed' || s === 'cancelled';
 const done = (s) => s === 'completed' || s === 'skipped';
@@ -70,7 +72,7 @@ export function applyCheckpoint(run, patch, at, reopen = true) {
     if (!['S', 'M', 'L'].includes(patch.size)) throw new Error('size 必须是 S / M / L');
     run.size = patch.size;
   }
-  const stages = FLOWS[run.kind];
+  const stages = stagesOf(run);
   const stage = patch.stage ?? run.stage;
   if (!stages.includes(stage)) throw new Error(`无效阶段：${stage}`);
   const feature = run.kind === 'feature';
@@ -143,7 +145,8 @@ export function applyCheckpoint(run, patch, at, reopen = true) {
   return run;
 }
 
-export function startRun(root, { branch, kind = 'feature', size = null, input = {}, dir = null }) {
+export function startRun(root, { branch, kind = 'feature', size = null, input = {}, dir = null, archiveOnly = false }) {
+  if (archiveOnly && (!['tech', 'release', 'review'].includes(kind) || !input.context?.flowId)) throw new Error('归档需要图运行及对应的产物类型');
   if (!branch || !FLOWS[kind]) throw new Error('start 需要有效分支及 kind：feature / bug / review / tech / release / wiki');
   if (['feature', 'bug'].includes(kind) && !['S', 'M', 'L'].includes(size)) throw new Error('完整 dev 流程需要 size：S / M / L；快速通道不创建运行记录');
   const req = dir ? requirements(root).find((r) => r.abs === path.resolve(root, dir)) : find(root, branch);
@@ -155,8 +158,9 @@ export function startRun(root, { branch, kind = 'feature', size = null, input = 
     if (selected) { resumed = true; return meta; }
     const profile = readProfile(root).profile;
     const at = timestamp(); const id = randomUUID();
-    selected = applyCheckpoint({ id, kind, size, branch, revision: 1, status: 'running', stage: FLOWS[kind][0],
-      created_at: at, updated_at: at, completed_at: null, steps: Object.fromEntries(FLOWS[kind].map((s) => [s, { status: 'pending' }])),
+    const stages = stagesOf({ archiveOnly, kind });
+    selected = applyCheckpoint({ id, kind, size, branch, ...(archiveOnly && { archiveOnly }), revision: 1, status: 'running', stage: stages[0],
+      created_at: at, updated_at: at, completed_at: null, steps: Object.fromEntries(stages.map((s) => [s, { status: 'pending' }])),
       scope: { base: meta.base || profile?.main_branch || 'main', exclude: Array.isArray(profile?.review?.exclude) ? profile.review.exclude.filter((v) => typeof v === 'string') : [] },
       artifacts: {}, context: {}, waiting_for: null, reason: null, decision: null, history: [],
       ...(['feature', 'bug'].includes(kind) ? { document_review_policy: 2 } : {}) }, input, at);
@@ -197,7 +201,7 @@ export function changeRun(root, { branch, id, revision, input = {}, action = 'sa
       const getSnapshot = snapshotReader(root, run);
       applyDevEvidence(root, req, run, input, at, undefined, getSnapshot);
       if (action === 'complete') {
-        const steps = FLOWS[run.kind];
+        const steps = stagesOf(run);
         if (run.status !== 'running' || run.stage !== steps.at(-1) || !steps.every((s) => done(run.steps[s].status)) || run.steps[steps.at(-1)].status !== 'completed') throw new Error('还有未完成步骤、待用户决定或阻塞，不能标记已完成');
         if (['feature', 'bug'].includes(run.kind)) {
           const required = coreSteps(run);

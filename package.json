@@ -41,6 +41,8 @@
   "scripts": {
     "test": "node --test \"tests/*.mjs\"",
     "eval:triggers": "node scripts/eval-triggers.mjs",
+    "build:workflow-index": "node scripts/build-workflow-index.mjs",
+    "test:protocol": "node --test tests/test-v3-freeze.mjs tests/test-v3-assembly.mjs tests/test-protocol-v3.mjs",
     "test:package": "node --test tests/test-package.mjs"
   },
   "devDependencies": {

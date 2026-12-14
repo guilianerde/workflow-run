@@ -1,12 +1,12 @@
 # 架构、模块边界与统一读取模型
 
-功能开发、缺陷修复、快速开发和独立正式审查由代码运行器加载流程装配。查询能力单元、独立入口和共享挂载按本文与[运行协议](graph-runner.md)执行。下文的分支元信息与文档门禁也服务于历史运行。
+七条内置流程由代码运行器加载 V3 装配。查询能力单元、独立入口和共享挂载按本文与[运行协议](graph-runner.md)执行。下文的分支元信息与文档门禁也服务于历史运行。
 
 内部程序调用的方法、错误与暂定边界见 [core-api.md](core-api.md)。
 
 ## 安装分发与运行
 
-安装接入在 `bin/`；代码流程的步骤、确认点与调用时机在 `workflow/flows/` 装配，SKILL.md 和 references 负责入口与方法指引；`workflow/lib/` 承担共享规则与数据读写；`workflow/scripts/` 保留既有命令和导出入口。数据库、代码图谱、wiki、Nacos 的执行与凭据仍在各自能力目录。`shared/` 只分发参考文档，运行共享代码随 workflow 的 lib 一起安装。宿主代理执行规则与命令，workflow-run 不提供常驻的 Agent 调度服务。
+安装接入在 `bin/`；代码流程的步骤、确认点与调用时机在 `workflow/workflows/` 装配，SKILL.md 和 references 负责入口与方法指引；`workflow/lib/` 承担共享规则与数据读写；`workflow/scripts/` 保留既有命令和导出入口。数据库、代码图谱、wiki、Nacos 的执行与凭据仍在各自能力目录。`shared/` 只分发参考文档，运行共享代码随 workflow 的 lib 一起安装。宿主代理执行规则与命令，workflow-run 不提供常驻的 Agent 调度服务。
 
 `bin/skills.mjs` 从各目录的 `skill.json` 发现可安装单元，以 `requires` 展开必需依赖，`optional` 标记可选协作；`userFiles` 决定升级保留范围，`templates` 声明知识模板，`docnexus` 声明分类。`package.json.files` 决定 npm 分发内容。默认在 `.agents/skills/` 安装完整文件，其他环境逐 skill 建相对链接；`--copy` 或链接失败时改用拷贝。安装清单记录分发文件 hash，手改文件升级前备份，用户配置不覆盖。
 
@@ -21,7 +21,7 @@
 | 请求 | 调用路径 | 状态归属 |
 |---|---|---|
 | 开发与独立正式审查 | 宿主入口 → flow.mjs → 运行器 → 当前待办 | `workflow-run/runs/<id>/state.json`。审查报告由 R7 统一归档到需求目录 |
-| 技术方案、上线方案、Wiki 发布 | 独立入口 → 对应脚本与确认步骤 | 需求产物沿用 meta.json 中的 tech、release、wiki 运行 |
+| 技术方案、上线方案、Wiki 发布 | 独立入口 → flow.mjs → tech、release、wiki | 图运行保存待办，技术与上线方案在最后一步按需求归档，Wiki 记录归属与发布版本 |
 | 读取 Nacos 参数 | 宿主 → workflow 工具目录 → 已发布的 nacos-config → 所选 Nacos 配置接口 | 默认仅返回脱敏快照，不绑定需求、不创建运行、不落盘原文 |
 
 流程代码可按名调用挂载模块并记录当轮子操作。Agent 也可使用独立入口提交调查材料。B2 的 Nacos 示范装配将查询直接交给根因分析并校验当轮证据。
@@ -35,7 +35,7 @@ dev 的入口要求显式流程授权：实际调用 `/dev` / `$dev`、点选 sk
 | 模块 | 职责 |
 |---|---|
 | core/index | 无全局单例的 `createWorkflow` 门面；统一运行、需求、索引、产物和审查操作 |
-| core/review-handoff | 只组装审查事实与证据，不推进运行 |
+| integrations/review-handoff | 只组装审查事实与证据，不推进运行 |
 | capabilities | 必装 DocNexus 门槛、wiki / CodeGraph / 数据库的统一接入探测与通道选择 |
 | project | 布局、路径、项目画像、本机环境与配置 |
 | requirement-read | 需求目录和元信息读取、查询与分组 |

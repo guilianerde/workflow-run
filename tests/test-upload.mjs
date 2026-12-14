@@ -173,3 +173,62 @@ test('CLI：put --record 写回记录；target 读出；record 手动写入（�
     assert.equal((await run('record', 'doc.md', '456')).status, 2);
   } finally { server.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('Wiki 图运行绑定用户确认与版本，只上传一次，MCP 回执也必须匹配', async t => {
+  const { server, state, base } = await fakeConfluence();
+  t.after(() => server.close());
+  const { flowFixture } = await import('./helpers/run-flow.mjs');
+  const { withLocalDocNexus } = await import('./helpers/docnexus-pkg.mjs');
+  const { execFileSync } = await import('node:child_process');
+  const { pathToFileURL } = await import('node:url');
+  const f = flowFixture(t);
+  execFileSync(process.execPath, [fileURLToPath(new URL('../bin/workflow-run.mjs', import.meta.url)), '--envs', 'codex',
+    '--skills', 'md-to-wiki', '--yes', '--skip-db'], { cwd: f.root, env: { ...withLocalDocNexus(), WORKFLOW_RUN_ADMIN: '1' }, stdio: 'pipe' });
+  const skills = path.join(f.root, '.agents/skills');
+  const { loadRunner } = await import(pathToFileURL(path.join(skills, 'workflow/core/index.mjs')));
+  const runner = await loadRunner(f.root);
+  const file = path.join(f.root, f.req.dir, 'notes.md');
+  fs.writeFileSync(file, '# 方案\n\n正文');
+  const start = (channel = 'rest') => runner.start({ workflowId: 'wiki', inputs: { mdPath: file, pageId: '123', channel } });
+  const reply = (s, data) => runner.reply({ id: s.id, requestId: s.pending.id, reply: data });
+  assert.equal((await start()).status, 'blocked');
+  fs.writeFileSync(path.join(skills, 'md-to-wiki/wiki-config.json'), JSON.stringify({ enabled: true, wiki: { base_url: base, api_token: 'secret-test' } }));
+  const decline = await start();
+  assert.equal(decline.status, 'waiting_user', decline.reason);
+  assert.equal((await reply(decline, { confirmed: false })).outputs.receipt.declined, true);
+  const stale = await start();
+  state.version++;
+  assert.equal((await reply(stale, { confirmed: true })).status, 'blocked');
+  assert.equal(state.puts, 0);
+  const request = await start();
+  assert.equal(request.pending.data.target.page.version, 8);
+  const published = await reply(request, { confirmed: true });
+  assert.equal(published.status, 'completed', published.reason);
+  assert.equal(published.outputs.receipt.version, 9);
+  assert.equal(readTarget(fs.readFileSync(file, 'utf8')).version, 9);
+  assert.equal(JSON.stringify(published).includes('secret-test'), false);
+  await reply(request, { confirmed: true });
+  assert.equal(state.puts, 1);
+  const mcp = await start('mcp');
+  const page = { id: '123', version: 9, title: '方案', url: base + '/pages/123' };
+  const approval = await reply(mcp, page);
+  assert.equal(approval.status, 'waiting_user');
+  const upload = await reply(approval, { confirmed: true });
+  assert.equal(upload.status, 'waiting_host');
+  assert.equal(approval.visits[0].steps.link.writes, true);
+  let verify = upload;
+  for (const receipt of [{}, { ...page, version: 11 }, { ...page, version: 10, url: base + '/pages/999' },
+    { ...page, version: 10, title: '非确认标题' }, { ...page, version: 10, url: base + '/pages/123?pageId=999' }]) {
+    verify = await reply(verify, receipt);
+    assert.equal(verify.status, 'waiting_host');
+    assert.equal(verify.pending.data.readOnly, true);
+    assert.match(verify.pending.prompt, /禁止.*上传/);
+    assert.equal(readTarget(fs.readFileSync(file, 'utf8')).version, 9);
+  }
+  const accepted = await reply(verify, { ...page, version: 10 });
+  assert.equal(accepted.status, 'completed', accepted.reason);
+  assert.equal(accepted.visits.at(-1).steps.record.writes, true);
+  assert.equal(readTarget(fs.readFileSync(file, 'utf8')).version, 10);
+  assert.equal(accepted.visits.at(-1).steps.publish.invocations.filter(i => i.method === 'run').length, 1);
+  assert.equal(state.puts, 1);
+});

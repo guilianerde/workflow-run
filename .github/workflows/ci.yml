@@ -34,6 +34,10 @@ jobs:
           node-version: ${{ matrix.node }}
           cache: npm
       - run: npm ci
+      - run: node bin/workflow-run.mjs validate
+      - run: node bin/workflow-run.mjs validate --project-root examples/standards
+      - run: node bin/workflow-run.mjs validate --project-root examples/extensions
+      - run: node bin/workflow-run.mjs validate --project-root examples/protocol-v3
       - name: Full test suite
         if: matrix.scope == 'full'
         run: npm test
@@ -46,6 +50,9 @@ jobs:
         run: >-
           node --test
           tests/test-workflow-core.mjs
+          tests/test-standards.mjs
+          tests/test-v3-assembly.mjs
+          tests/test-v3-freeze.mjs
           tests/test-workspace-read.mjs
           tests/test-requirement.mjs
           tests/test-docs-repo.mjs

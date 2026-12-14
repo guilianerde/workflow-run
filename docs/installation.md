@@ -70,6 +70,7 @@ export const standalone = ['nacos-config'];
 | `init`（默认） | `npx @rowansenne/workflow-run@latest init --envs codex --yes --skip-db` | 安装或重装；首次安装段落已给出省略 init 的写法 |
 | `upgrade` | `npx @rowansenne/workflow-run@latest upgrade` | 按安装清单升级 skills，保留用户配置，手改的 skill 文件先备份；自动补入新增模板 |
 | `doctor` | `npx @rowansenne/workflow-run@latest doctor --offline` | 本地自检；去掉 --offline 时另测数据库连通性 |
+| `standards` | `npx @rowansenne/workflow-run@latest standards infer` | 只读推断项目编码习惯和检查工具。草稿、确认、锁定与执行见[项目代码规范](project-standards.md) |
 | `uninstall` | `npx @rowansenne/workflow-run@latest uninstall` | 按安装清单卸载，保留用户产物并备份用户配置 |
 | `seed-templates` | `npx @rowansenne/workflow-run@latest seed-templates` | 补导入缺失的默认模板，不覆盖已有模板 |
 | `report` | `npx @rowansenne/workflow-run@latest report --since 2026-10-01 --all-branches --json` | 统计指定日期起、工作区及所有本地分支中的产物 |

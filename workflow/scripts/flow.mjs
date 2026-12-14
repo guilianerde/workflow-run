@@ -2,10 +2,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runStore } from '../core/state/store.mjs';
 import { createWorkflow, loadRunner } from '../core/index.mjs';
 
 const help = `workflow-run flow <definitions|start|list|context|show|continue|call|reply|retry|reconcile|link|cancel>
-  start --workflow <id> --input <json-file|->  (feature, bug, devQ, project-review 或项目流程)
+  start --workflow <id> --input <json-file|->  (feature, bug, devQ, project-review, tech, release, wiki 或项目流程)
   context|show|continue --id <runId>
   call --id <runId> --request <requestId> --name <限定名> --input <json-file|-> [--call-id <id>]
   reply --id <runId> --request <requestId> --input <json-file|->
@@ -34,9 +35,10 @@ export async function main(argv) {
       throw new Error('--context-only 仅适用于推进运行的命令');
     }
     const api = createWorkflow({ root });
-    const runner = ['list', 'show', 'link', 'cancel'].includes(action)
-      ? api.flows
-      : await loadRunner(root, opts.assembly);
+    const history = runStore(root);
+    const detached = ['list', 'show', 'link', 'cancel'].includes(action);
+    const workflowId = action === 'start' ? opts.workflow : !detached && opts.id ? history.status(opts.id).workflowId : undefined;
+    const runner = detached ? history : await loadRunner(root, { assembly: opts.assembly, workflowId });
     const expectedRevision = opts['expect-revision'] === undefined ? undefined : Number(opts['expect-revision']);
     if (expectedRevision !== undefined && !Number.isSafeInteger(expectedRevision)) throw new Error('版本需要整数');
     const { id } = opts;

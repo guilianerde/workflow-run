@@ -1,6 +1,8 @@
 # 维护、测试与发布
 
-新流程的运行器位于 `workflow/core/runner.mjs`，内置装配位于 `workflow/flows/`。[架构与挂载协议](workflow-node-plugin-architecture.md) · [动态控制面验收记录](workflow-control-acceptance.md)
+新流程的运行器位于 `workflow/core/runtime/runner.mjs`，内置装配位于 `workflow/workflows/`。[V3 接入规范](protocol-v3.md) · [架构与挂载协议](workflow-node-plugin-architecture.md) · [动态控制面验收记录](workflow-control-acceptance.md)
+
+[项目代码规范](project-standards.md)的草稿和确认命令位于 `bin/lib/standards.mjs`。项目装配通过 `workflow/integrations/standards.mjs` 将已确认的项目文件转换为 V3 资源。示例装配和管理命令分别由 CI 和 `tests/test-standards.mjs` 验证。
 
 修改挂载或声明规则前，先取得用户对范围和具体方案的两次明确确认。[核心规则变更](workflow-node-plugin-architecture.md#核心规则变更)
 
@@ -17,7 +19,7 @@
 | 部分 | 代码位置 | 职责 |
 | --- | --- | --- |
 | 安装分发 | `bin/`、各 skill 的 `skill.json` | 自动发现 skills，展开 `requires` 依赖，安装 / 链接、升级、卸载、自检；保留用户配置 |
-| 流程与入口 | `workflow/flows/`、各 Skill 的 `SKILL.md.tpl`、`references/` | 代码流程按步骤下发待办，宿主入口负责触发边界和按需读取指引 |
+| 流程与入口 | `workflow/workflows/`、各 Skill 的 `SKILL.md.tpl`、`references/` | 代码流程按步骤下发待办，宿主入口负责触发边界和按需读取指引 |
 | 命令入口 | `workflow/scripts/` | 画像、需求、运行、审查范围、产物收尾、模板、知识检索与报告等命令 |
 | 共享核心 | `workflow/lib/` | 路径和数据模型、统一读取快照、元信息锁、版本、运行门禁、代码证据与可恢复收尾 |
 | 能力型 skills | `code-graph/`、`database-query/`、`md-to-wiki/`、`nacos-config/` | 各自执行代码图谱查询、SQL、wiki 读写或 Nacos 只读查询，连接与凭据留在对应目录 |
@@ -70,11 +72,19 @@ workflow-run（安装器仓库）/
 ├── docs/                              # 专题文档与图文教程
 ├── workflow/
 │   ├── SKILL.md.tpl · skill.json
+│   ├── assembly.mjs                    # 内置流程和公共资源
+│   ├── workflows/                      # 按标识组织流程与节点
 │   ├── core/                           # 内部程序入口；实现统一由 Skills 脚本和 Node.js 调用方使用
-│   │   ├── index.mjs                   # createWorkflow、操作表、错误契约
+│   │   ├── index.mjs                   # createWorkflow、定义函数和运行器入口
+│   │   ├── contracts/                  # 字段与数据契约
+│   │   ├── assembly/                   # 挂载、依赖和资源解析
+│   │   ├── registry/                   # 模块身份与能力来源
+│   │   ├── state/                      # 持久化、版本和输入修订
+│   │   ├── runtime/                    # 步骤、规则、恢复
+│   │   ├── validation/                 # 接入目录与装配检查
 │   │   ├── errors.mjs                  # 稳定错误 code 与领域错误映射
-│   │   └── review-handoff.mjs          # 代码 / 文档审查交接组装
-│   ├── integrations/                   # Skills 模板策略等外围装配，不进入核心依赖
+│   │   └── api.mjs                     # 公开声明函数
+│   ├── integrations/                   # 项目加载、业务归档、审查交接和模板策略
 │   ├── lib/                           # 共享核心；不反向依赖 scripts 命令入口
 │   │   ├── project.mjs                # 布局、画像、环境与配置
 │   │   ├── requirement-read.mjs       # 需求目录与元信息读取
@@ -150,13 +160,17 @@ workflow-run（安装器仓库）/
 
 ## 新增入口、能力或步骤指引
 
+新增、移除或改名内置节点、步骤或能力后运行 `npm run build:workflow-index`。生成的 `workflow/builtin-ids.json` 只记录保留 ID，按目标加载时据此检查冲突，完整校验会对照实际声明。项目扩展无需修改此文件。
+
+按 [V3 模块边界](protocol-v3.md#模块边界) 修改声明。流程只能挂载或替换完整节点。调整步骤顺序、节点内能力和验收条件时，修改节点源文件并提升版本。如只需局部变化，定义新 ID 的节点，复用可共用的步骤与能力。节点定义维护 `expose` 和 `acceptRework`。先用 `npm run test:protocol` 检查公开契约，再用 `npm test` 和 `npm run test:package` 复验完整装配与分发。
+
 先判断用户是否需要单独发起一项工作，还是某个步骤只需要执行工具或参考材料。按用途选择现有结构。
 
 | 用途 | 当前实现 | 接入位置 |
 | --- | --- | --- |
 | 路由与项目命令 | `workflow` | 保留轻量宿主入口。新增用户入口时同步维护 [能力地图](../workflow/references/routing.md)。 |
-| 有独立进度的代码流程 | `dev` 对应 feature、bug，`devq` 对应 devQ，`project-review` 对应正式审查 | 在 `workflow/flows/` 装配并由 `index.mjs` 注册，入口用 `--context-only`，续接读取当前待办。 |
-| 独立文档与发布流程 | 技术方案 `create-tech-md-doc`、上线方案 `create-release-md-doc`、发布 `md-to-wiki` | 保留各自的 `SKILL.md.tpl` 和已有 tech、release、wiki 检查点。仅校验 Markdown 不发起发布，上传前仍需确认目标和版本。 |
+| 有独立进度的代码流程 | `dev` 对应 feature、bug，`devq` 对应 devQ，`project-review` 对应正式审查 | 在 `workflow/workflows/` 装配并由 `workflow/assembly.mjs` 注册，入口用 `--context-only`，续接读取当前待办。 |
+| 独立文档与发布流程 | 技术方案 `create-tech-md-doc`、上线方案 `create-release-md-doc`、发布 `md-to-wiki` | 轻量入口启动 tech、release、wiki 代码流程，发布和归档步骤由运行器推进。仅校验 Markdown 不发起发布，上传前仍需确认目标和版本。 |
 | 可复用的查询能力 | `code-graph`、`database-query`、`nacos-config` | `skill.json` 指定 `capability.module`，执行实现放 `capability.mjs`。可选 `standalone.mjs` 提供独立指引，项目显式发布。流程内按 `shared` 和步骤 `uses` 授权。 |
 | 只供步骤使用的方法 | 审查清单、分批策略、PRD 读取、差异采集 | 单个 Skill 使用时放 `references/`，多处共用时放 `shared/` 并由使用方声明。仅在对应步骤引用，无独立入口。 |
 
@@ -208,7 +222,7 @@ workflow-run（安装器仓库）/
 
 状态查询、文档视图、效果报告和 PR 描述共用 `workflow/lib/workspace-read.mjs` 的单次命令内存快照，正文与元信息采集一次，使用统一解析规则。需求绑定、运行状态和已登记版本来自 `meta.json`；正文、文档头和发布记录来自 Markdown，派生产物索引由显式 `reindex` 重建。`list` 与 `which` 只读，`reindex` 不修改 versions、runs、revision、批准、证据或正文，绑定使用 `bind`。跨项目视图仍展示全部服务，分支查询和效果报告默认当前项目；`--all-branches` 保持同路径工作区优先，Git 中的版本信息从同一引用读取。异常数据通过 diagnostics 报告，可读的正文仍展示，读取不修复或覆盖元信息。边界与数据归属详见 [内部架构](../workflow/references/architecture.md)，程序接口见 [core-api.md](../workflow/references/core-api.md)。
 
-新增一个 skill 就是新建目录、写 `SKILL.md.tpl` 和 `skill.json`，再加进 `package.json` 的 `files`。`tests/test-skills-meta.mjs` 会检查它们是否一致。
+新增宿主入口或查询单元时按 V3 分类放置入口文件并登记 `skill.json` 和 `package.json.files`。`tests/test-skills-meta.mjs` 会检查它们是否一致。
 
 ## 测试
 

@@ -1,3 +1,4 @@
+import { defineCapability } from '../workflow/core/api.mjs';
 import { queryDatabase } from './scripts/query.mjs';
 
 const fields = ['conn', 'sql', 'limit', 'timeout', 'tables', 'indexes'];
@@ -13,7 +14,8 @@ const request = { id: 'database-query', version: 1, validate(q) {
 const result = { id: 'database-evidence', version: 1, validate: r => !!r && typeof r.connection === 'string' &&
   ((r.readonly === true && Array.isArray(r.columns) && Array.isArray(r.rows)) || (Array.isArray(r.tables) && typeof r.markdown === 'string')) };
 
-export default {
-  id: 'database.read', inputs: { request }, outputs: { result }, idempotent: true,
+export default defineCapability({
+  version: 1,
+  id: 'database-query', inputs: { request }, outputs: { result }, idempotent: true,
   run(_ctx, { request }) { return { status: 'ok', outputs: { result: queryDatabase(request) } }; },
-};
+});

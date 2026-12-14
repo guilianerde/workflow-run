@@ -21,7 +21,7 @@ description: "Explicitly requested dev workflow for feature development or bug f
 
 续接已授权的代码流程时，用 `flow.mjs list` 找到运行，再用 `flow.mjs context --id <runId>` 取得当前待办。仅在恢复原需求 `meta.json` 中的旧运行，或此前已获同意的旧快速通道时，读取[历史运行指引](references/legacy-runs.md)。
 
-按 `pending.recipient` 处理当前的 `pending.prompt` 和 `pending.data`。宿主待办按契约执行。用户待办先展示本轮材料，取得用户本人答复。用 `flow.mjs reply --context-only --id <runId> --request <requestId> --input -` 提交答复。`running` 用 `flow.mjs continue --context-only --id <runId>` 推进，`blocked` 时按 `reason` 处理。
+按 `pending.recipient` 处理当前的 `pending.prompt`、`pending.guides` 和 `pending.data`。宿主待办按契约执行。用户待办先展示本轮材料，取得用户本人答复。用 `flow.mjs reply --context-only --id <runId> --request <requestId> --input -` 提交答复。`running` 用 `flow.mjs continue --context-only --id <runId>` 推进，`blocked` 时按 `reason` 处理。
 
 宿主待办需要查询时，按需读取 `pending.capabilities` 中对应能力的指引，用 `flow.mjs call --id <runId> --request <requestId> --name <当前限定名> --input -` 提交命名输入，从 `outputs` 取结果。出现子待办时，先处理子待办，再答复原步骤。命令和恢复细节见[代码流程运行协议](../workflow/references/graph-runner.md)。
 

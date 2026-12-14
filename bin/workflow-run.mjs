@@ -32,11 +32,15 @@ import { docsRepo } from './lib/docsrepo.mjs';
 import { findLegacy, legacyMessage } from './lib/legacy.mjs';
 
 // ---------------------------------------------------------------- 参数
-const COMMANDS = ['init', 'upgrade', 'doctor', 'uninstall', 'seed-templates', 'report', 'feedback', 'view', 'docs-repo', 'flow', 'tools', '/devQ'];
+const COMMANDS = ['init', 'upgrade', 'doctor', 'uninstall', 'seed-templates', 'report', 'feedback', 'view', 'docs-repo', 'flow', 'tools', 'validate', 'standards', '/devQ'];
 const HELP = `用法: workflow-run [命令] [选项]
 
 命令：
   /devQ <任务>         从 Q1 启动快速开发流程，使用 - 从标准输入读任务原文
+  validate             校验 V3 工作流目录、契约和项目装配
+  standards infer | init | preview   只读推断项目规范、创建草稿或预览完整内容和摘要
+  standards approve --confirm <摘要>  锁定审阅过的项目规范
+  standards check | run <规则名>      核对已确认版本或单独执行程序检查
   flow <动作>          运行代码装配的流程。flow --help 查看启动、答复与恢复命令
   tools [单元名] [--input <JSON文件|->]  列出已发布能力、读取指定能力指引或使用命名输入调用
   init（默认）         安装或重装 skills
@@ -86,6 +90,10 @@ function parseArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const val = () => { if (i + 1 >= argv.length) fail(`${a} 需要一个值`); return argv[++i]; };
+    if (o.cmd === 'standards' && !['--project-root', '-h', '--help'].includes(a)) {
+      (o.standardsArgs ??= []).push(a);
+      continue;
+    }
     switch (a) {
       case '--envs': o.envs = val(); break;
       case '--skip-db': o.skipDb = true; break;
@@ -151,6 +159,20 @@ async function resolveEnvs(o) {
 // ================================================================= main
 async function main() {
   let o = parseArgs(process.argv.slice(2));
+  if (o.cmd === 'standards') {
+    const { standards } = await import('./lib/standards.mjs');
+    const result = await standards(o.root, o.standardsArgs ?? []).catch(e => fail(e.message));
+    // 等待管道写完，避免进程退出时截断需要审阅的长指引。
+    await new Promise((resolve, reject) => process.stdout.write(JSON.stringify(result, null, 2) + '\n',
+      error => error ? reject(error) : resolve()));
+    return result.pass === false ? 1 : 0;
+  }
+  if (o.cmd === 'validate') {
+    const { validateProject } = await import('../workflow/core/validation/index.mjs');
+    await discoverCapabilities(o.root, TPL_DIR, SKILL_LIST);
+    console.log(JSON.stringify(await validateProject(o.root), null, 2));
+    return 0;
+  }
   if (o.cmd === 'tools') {
     const inputs = o.input === undefined ? undefined :
       JSON.parse(fs.readFileSync(o.input === '-' ? 0 : path.resolve(o.root, o.input), 'utf8'));
@@ -224,6 +246,10 @@ async function main() {
   const requested = o.skills ? o.skills.split(/[,，\s]+/).filter(Boolean).map(id => id === 'devQ' ? 'devq' : id) : SKILLS;
   try { skills = resolveSkillSelection(requested); } catch (e) { fail(e.message); }
   if (o.skills) step(`安装的 skill：${skills.join(' ')}（含 requires 依赖）`);
+  const { validateProject } = await import('../workflow/core/validation/index.mjs');
+  const installed = findManifests(o.root).flatMap(({ m }) => Object.keys(m.skills));
+  const selected = new Set([...installed, ...skills]);
+  await validateProject(o.root, new Map([...units].filter(([id]) => selected.has(id))));
   const workflowSelected = skills.includes('workflow');
   const previousCommands = commandRecords(findManifests(o.root).map(({ m }) => m));
   const runtimeOnly = workflowSelected && !o.withDocNexus &&
@@ -329,7 +355,7 @@ async function main() {
   return codegraph === 'failed' ? 1 : 0;
 }
 
-main().then((code) => process.exit(code), (e) => {
+main().then((code) => { process.exitCode = code; }, (e) => {
   closePrompt();
   if (e instanceof CliError) { console.error(`错误: ${e.message}`); process.exit(1); }
   console.error(e); process.exit(1);

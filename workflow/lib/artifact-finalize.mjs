@@ -169,7 +169,7 @@ export function finalizeArtifact(root, { branch, id, revision, kind, text, input
     const getSnapshot = snapshotReader(root, run);
     // 文档收尾只能登记当前步骤，不能在一次落盘中跳到下游或替用户作确认。
     if (Object.keys(input).some((k) => !['steps', 'status', 'waiting_for', 'reason', 'context'].includes(k))) throw new Error('收尾 checkpoint 只接受 steps / status / waiting_for / reason / context；阶段和用户选择用 run.mjs save');
-    const expectedStep = isDev(run) ? (kind === 'clarification' ? (run.kind === 'feature' ? 'F2' : 'B3') : kind === 'requirement' ? (run.kind === 'feature' ? 'F3' : 'B3') : kind === 'plan' ? (run.kind === 'feature' ? 'F4' : 'B4') : kind === 'review' ? (run.kind === 'feature' ? 'F7' : 'B5') : (run.kind === 'feature' ? 'F8' : 'B5')) : ({ review: 'R7', tech: 'T4', release: 'L4' })[run.kind];
+    const expectedStep = run.archiveOnly ? 'archive' : isDev(run) ? (kind === 'clarification' ? (run.kind === 'feature' ? 'F2' : 'B3') : kind === 'requirement' ? (run.kind === 'feature' ? 'F3' : 'B3') : kind === 'plan' ? (run.kind === 'feature' ? 'F4' : 'B4') : kind === 'review' ? (run.kind === 'feature' ? 'F7' : 'B5') : (run.kind === 'feature' ? 'F8' : 'B5')) : ({ review: 'R7', tech: 'T4', release: 'L4' })[run.kind];
     if (run.stage !== expectedStep || Object.keys(input.steps ?? {}).some((s) => s !== expectedStep)) throw new Error(`产物应在 ${expectedStep} 收尾，只能更新该步骤`);
     if (kind === 'clarification' && (run.steps[expectedStep].status === 'completed' || input.steps?.[expectedStep]?.status === 'completed')) throw new Error('清单发布不能代替阶段完成；保持 F2 / B3 进行中，核对后按阶段规则继续');
     let requirement = null;
@@ -203,7 +203,8 @@ export function finalizeArtifact(root, { branch, id, revision, kind, text, input
         for (const step of coreSteps(run)) if (step !== expectedStep) run.steps[step] = { status: 'pending' };
       } else if (kind === 'requirement') for (const step of coreSteps(run).slice(1)) run.steps[step] = { status: 'pending' };
     }
-    applyCheckpoint(run, input, at, false);
+    const checkpoint = run.archiveOnly ? { ...input, steps: { archive: { status: 'completed' } } } : input;
+    applyCheckpoint(run, checkpoint, at, false);
     if (kind === 'review') {
       run.review = reviewEvidence(root, req, run, packet, result, { review: text }, getSnapshot);
       run.decision = null;

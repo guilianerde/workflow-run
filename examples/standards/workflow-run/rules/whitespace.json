@@ -1,0 +1,5 @@
+{
+  "kind": "check",
+  "mandatory": false,
+  "command": ["git", "diff", "--check", "HEAD", "--", "."]
+}

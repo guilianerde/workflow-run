@@ -2,7 +2,7 @@
 
 [返回首页](../README.md) · [安装与升级](installation.md) · [外部能力集成](integrations.md) · [团队共享、产物与模板](team-guide.md) · [维护、测试与发布](development.md)
 
-新建的 `/dev` 和 `/dev --bug` 使用代码流程。运行器按挂载声明推进，每次进入节点都有独立轮次。用 `workflow-run flow list` 查询运行并通过 `flow show` 查看待办。下文引用需求 `meta.json` 的阶段记录适用于旧运行。[代码流程运行协议](../workflow/references/graph-runner.md)
+开发、审查、技术与上线方案以及 Wiki 发布均由 V3 运行器推进。运行器按挂载声明推进，每次进入节点都有独立轮次。用 `workflow-run flow list` 查询运行并通过 `flow context --id <运行ID>` 查看当前待办。下文引用需求 `meta.json` 的阶段记录适用于旧运行。[代码流程运行协议](../workflow/references/graph-runner.md)
 
 ## 代理命令示例
 

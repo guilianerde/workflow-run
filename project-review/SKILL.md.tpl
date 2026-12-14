@@ -15,6 +15,6 @@ description: "Review source code (any language; Java/Spring, Go, TypeScript, Pyt
 
 在目标工作分支按[需求归档规则](../workflow/references/requirements.md)核对并绑定需求。在项目根执行 `node <skills>/workflow/scripts/flow.mjs start --context-only --workflow project-review --input -`，传入 `{"task":"用户原始审查请求"}`。恢复时用 `flow.mjs context --id <runId>`。
 
-只读 `pending.prompt` 指向的当前小节，按 `pending.data` 执行。查询仅用 `pending.capabilities` 列出的限定名，用 `flow.mjs call --id <runId> --request <requestId> --name <限定名> --input -` 传入命名输入。缺少依据时标明未核实。涉及用户选择时先取得本人答复。用 `flow.mjs reply --context-only --id <runId> --request <requestId> --input -` 交回本步 JSON，受阻或中断按[运行协议](../workflow/references/graph-runner.md)恢复。
+按 `pending.prompt`、`pending.guides` 和 `pending.data` 执行。查询仅用 `pending.capabilities` 列出的限定名，用 `flow.mjs call --id <runId> --request <requestId> --name <限定名> --input -` 传入命名输入。缺少依据时标明未核实。涉及用户选择时先取得本人答复。用 `flow.mjs reply --context-only --id <runId> --request <requestId> --input -` 交回本步 JSON，受阻或中断按[运行协议](../workflow/references/graph-runner.md)恢复。
 
 完成后向用户完整交付 `outputs.report.path` 中的报告，说明未覆盖项及旧版归档位置。按[报告交付后续](references/reporting.md)第 8、9 步处理可选沉淀和运行反馈，写入知识库前须取得授权。

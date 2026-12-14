@@ -1,6 +1,6 @@
 # 代码流程运行协议
 
-功能开发从 `feature` 的 F1 进入，缺陷修复从 `bug` 的 B1 进入，快速开发从 `devQ` 的 Q1 进入，独立正式审查从 `project-review` 的 R1 进入。项目根目录可直接使用 `workflow-run flow`，已安装的 Skill 使用 `node <skills>/workflow/scripts/flow.mjs` 调用同一个运行器。
+内置流程包括 feature、bug、devQ、project-review、tech、release 和 wiki。项目根目录可直接使用 `workflow-run flow`，已安装的 Skill 使用 `node <skills>/workflow/scripts/flow.mjs` 调用同一个运行器。
 
 原有的 `run.mjs start --workflow <id>`、图运行的 `run.mjs show --id <runId>` 和 `reply`、`continue` 也接入同一运行器。已有检查点调用方可以继续使用原来的 `--kind`、`--size` 和需求索引。
 
@@ -20,7 +20,7 @@ workflow-run flow cancel --id <runId> --reason "用户取消"
 
 `--input -` 从标准输入读 JSON。`request.json` 可写成 `{"source":{"text":"按编号查询订单"},"check":["npm","test"]}`，也可以提供 `source.wikiUrl`。检查命令以程序和参数组成的数组传入，在项目根实际执行。缺少命令时运行器向用户请求。功能验证需要 Git 工作区。缺陷流程先记录复现用例并观察失败，修复后用同一命令复验。
 
-宿主续接使用 `context`，推进命令加 `--context-only`。需要排查完整运行历史时使用 `show --id <runId>`。每个运行有唯一的 `id`。`workflow-run/runs/<id>/state.json` 记录输入、装配版本、访问轮次、步骤实际顺序、共享调用、待办、所选出口和最终输出。新运行从首个启动钩子起落盘。公开文档使用带摘要的路径，文件和版本可从节点输出找到。确定需求名后，`link` 在该需求的 `meta.json` 中登记运行引用。旧需求运行继续使用原来的 [runs.md](runs.md) 协议。
+宿主续接使用 `context`，推进命令加 `--context-only`。需要排查完整运行历史时使用 `show --id <runId>`。每个运行有唯一的 `id`。`workflow-run/runs/<id>/state.json` 记录输入、装配版本、访问轮次、步骤实际顺序、共享调用、待办、所选出口和最终输出。运行在第一个钩子或节点执行前落盘。公开文档使用带摘要的路径，文件和版本可从节点输出找到。确定需求名后，`link` 在该需求的 `meta.json` 中登记运行引用。旧需求运行继续使用原来的 [runs.md](runs.md) 协议。
 
 | 当前状态 | 宿主动作 |
 | --- | --- |
@@ -30,9 +30,40 @@ workflow-run flow cancel --id <runId> --reason "用户取消"
 | `blocked` | 查看 `reason` 和本轮调用记录。修复原因后用 `retry`。可指定要重新取得结果的步骤，或用 `--input` 修订由流程入口直接传入的节点字段 |
 | `completed`、`cancelled` | 查看输出和历史记录。重复送达的同一回执仅确认已处理的结果 |
 
-运行器自己检查答复契约、版本和轮次。需要并发控制的写命令可以附 `--expect-revision`。同一待办提交相同答复可以安全重试。`run.start` 每次运行一次，等待后恢复沿用原 `visitId`，循环或返工重入创建新 `visitId`。外部操作取得 `context.operationId`，可声明 `idempotent: true` 或提供 `recover` 核对中断前的副作用。结果不明确的操作会停下并报告其标识。
+运行器自己检查答复契约、版本和轮次。需要并发控制的写命令可以附 `--expect-revision`。同一待办提交相同答复可以安全重试。`run.start` 每次运行一次，等待后恢复沿用原 `visitId`，循环或返工重入创建新 `visitId`。外部写入声明 `writes: true`，完成后禁止通过重试重复提交。外部操作取得 `context.operationId`，可声明 `idempotent: true` 或提供 `recover` 核对中断前的副作用。结果不明确的操作会停下并报告其标识。
 
 核对外部回执后，可通过 `reconcile` 仅对这一笔状态为 `uncertain` 的操作提交 `{"evidence":"实际回执引用","outputs":{...}}`。人工复现的缺陷在 B1 用例中声明 `method: "manual"`，B1 和 B4 均向用户收取当轮代码版本对应的观察及证据引用。
+
+## V3 待办与规则
+
+V3 运行使用显式端口。修订入口字段会同步当前节点的所有同源绑定并使相关证据失效。若启动或已完成的节点依赖该字段，先按流程返工或重新启动。用 `flow definitions` 查看每个节点的 `plan`、数据来源与授权。历史运行只能用原运行器和装配续接。
+
+项目装配保存后先运行 `workflow-run validate`。当前节点的执行步骤通过 `pending.guides` 返回本步所需的名称、版本和正文，通过 `pending.rules` 返回适用规则及已取得的结论。按当前 `pending.prompt` 和 `pending.data` 执行。调用权限以 `pending.capabilities` 为准，已发布的独立工具另由项目目录管理。
+
+遇到 `pending.contract = "rule-evidence"`，逐项核实 kind 为 agent 的规则。回复以限定名为键，例如 `{"workflow.coverage":{"pass":true,"evidence":"tests/order.mjs 第 12 行覆盖空输入"}}`。记录可核实依据，缺失时补齐，未通过时返回 false 和具体原因。修复后在原运行中 retry。规则待办与业务待办使用各自的 requestId。用户决定仍由本人作出。
+
+## 功能开发和缺陷修复的证据
+
+- F2 跨批次合并场景与来源。F3 展示需求正文和完整的 `criteria`，默认采用 F1 的验收项。修改验收项时在起草回复中同时返回新的非空且不重复的 `criteria` 数组。
+- F5 对比开工前已有改动。没有新变化时，向用户单独核对是否无需改动。仅在用户确认后提交 `{"confirmed":true,"reason":"已有实现符合需求的依据"}`。否则提交 `{"confirmed":false}`，再用 `retry --step implement` 重新实施。F5 和 F8 会核对已批准的需求与方案摘要，变化后回到 F3 或 F4。
+- F6 回归和适用的联调检查完成后，按 `verifyCriteria` 返回数组。例如 `[{"criterion":"退款中可见","result":"passed","evidence":"订单回放记录 T-12 显示退款中"}]`。逐条使用已确认的原文，每项恰好一条。失败回到 F5，缺项或未验证留在当前待办，交付说明包含逐项依据。
+- 命令式缺陷复现需要 B1 的 `identify` 和 B4 的 `assertion` 核对同一用例。按本轮输出确认断言实际执行，提交 `{"kind":"target","reproductionId":"order-1","file":"orders.test.js","assertion":"assert.equal(total, 2)","evidence":"本次断言的实际观察"}`。内联命令用 `<inline>`。环境故障或无效用例分别提交 `kind` 为 `environment` 或 `invalid` 的对象，写明 `evidence`。修复环境后重试原命令步骤，不能将缺少脚本当作业务故障。人工复现继续使用用户观察与引用。
+
+## 技术方案、上线方案与 Wiki
+
+用 `flow start --context-only --workflow <流程> --input -` 创建运行。每步均用同一运行 ID 续接。
+
+| 流程 | 启动输入 | 步骤与产物 |
+| --- | --- | --- |
+| tech | `{"branch":"feature/order","base":"main","prd":"123"}` | T0 核对分支与需求，T1 读取可选 PRD，T2 核对事实，T3 读模板和起草，T4 自动归档 tech-doc.md |
+| release | `{"branch":"feature/order","base":"main","tech":"技术方案.md"}` | L0–L4 复用文档流程，支持可选 prd 和 tech。归档 release-doc.md |
+| wiki | `{"mdPath":"技术方案.md","pageId":"123","channel":"rest"}` | W0 取得当前页面，W1 转换校验，W2 由用户确认，发布并核对下一版本，写回源文档 |
+
+文档流程先按目标分支绑定需求。T1、L1 的 PRD 回复只能包含 `summary` 或 `skipped` 其中一种。可用时保留 `version` 字符串。T2、L2 的 `sources` 来自只读能力 `workflow.documentSources`，可再通过 `flow call` 查询该能力或 `workflow.knowledge`。L0 的 `tech` 可为指定路径、明确跳过的 `false`，省略则查找同需求同分支的技术方案。L4 检查所选版本，变更后回 L0 重新取材。模板缺失时按团队模板流程补齐并重试。提交或模板发生变化会回到首节点重新核对。发布后向用户交付 `outputs.artifact.path`，已有历史文件时提供 previous 路径。
+
+W0 查页与写入需求关联分步执行。W2 检查站点、页面、标题和下一版本，待办包含 `readOnly:true` 时只能读回核对并更正回执，禁止重新上传。
+
+Wiki 的 channel 可选 rest 或 mcp，后者由宿主读取页面、执行已授权的上传并返回页面回执。已有发布记录可省略 pageId。用户拒绝时返回 `outputs.receipt.declined`。遇到外部写入结果不明时先读回页面并核对版本与正文，再按操作标识 reconcile。单独校验 Markdown 仍使用转换脚本，见 md-to-wiki 入口。
 
 ## 独立正式审查
 
@@ -43,10 +74,10 @@ workflow-run flow cancel --id <runId> --reason "用户取消"
 | R1 | 确认工作区基线与深度，返回 `{"base":"main","exclude":[],"depth":"标准"}`。运行器合并画像排除项，固定分支、代码快照和文件范围。 |
 | R2 | 根据改动查阅约定与需求，返回依据摘要字符串。仅此步默认授权 `workflow.knowledge`，输入 `{"query":"改动主题"}`。 |
 | R3 | 按分批计划精读差异。返回 `{summary,reviewed,uncovered}`，每个应审路径须登记且只登记一次。 |
-| R4 | 按适用清单检查，返回与 F7、B5 相同的 `{blockers,notes}` 字符串数组。 |
+| R4 | 按适用清单检查，回复 `{blockers,notes}` 字符串数组，运行器为每项阻塞问题生成稳定编号。 |
 | R5 | 核对实际受影响的调用方，返回影响面与证据字符串。 |
-| R6 | 复核并返回结构化发现数组。没有发现时返回 `[]`。 |
-| R7 | 提交 `{"text":"报告正文"}`。代码或基线变化时回 R1。成功后读取 `outputs.report`，交付正式报告。 |
+| R6 | 按 `review.candidates` 逐项复核。保留编号，确认或待确认项提供定位和摘要，排除项提交 `{id,verification:"excluded",reason}`。没有候选和新发现时可返回 `[]`。 |
+| R7 | 把非空的 `requiredEvidence` 原样放到报告末尾并提交 `{"text":"报告正文"}`。代码或基线变化时回 R1。成功后读取 `outputs.report`，交付正式报告。 |
 
 图运行负责进度。R7 发布时按 `context.flowId` 关联需求中的归档记录，复用现有交接、模板校验与 finalize。遇到其他未结束的独立审查时先核对该记录，禁止挪用。草稿不合格时重试 `draft`。正式报告写入中断时，`retry` 用已保存的草稿和原操作标识恢复 `publish`，若此时快照已变则保留原收尾待办，先核对再决定恢复或中止。已有的旧审查按 [runs.md](runs.md) 续接。
 
@@ -73,7 +104,7 @@ F4 确认并保存实施方案后进入 F4A。运行器按以下顺序处理，F
 ]
 ```
 
-实测失败用 `failed` 并附 `evidence`。F6 携失败证据回 F5，修复后的代码重新验证。待对方联调的场景可以随交付移交。F8 的确认材料和交付说明列出方案链接、逐项实测证据及仍待对方联调的原因。选择跳过或无对接影响时，F6 直接走常规验证。
+实测失败用 `failed` 并附 `evidence`。F6 携失败证据回 F5，修复后的代码重新验证。待对方联调的场景可以随交付移交。F8 的确认材料和交付说明列出方案链接、逐项实测证据及仍待对方联调的原因。选择跳过或无对接影响时，F6 仍需完成回归和逐项验收。
 
 ## devQ 快速开发
 
@@ -90,21 +121,13 @@ F4 确认并保存实施方案后进入 F4A。运行器按以下顺序处理，F
 
 ## 项目装配
 
-默认从项目的 `workflow-run/assembly.mjs` 加载受信任的 ESM，也可用 `--assembly <文件>` 显式指定。默认导出核心定义，或导出接收内置装配并返回新定义的函数。例如，让 F1 先加载评审规范，仅需修改其步骤挂载。
+默认从项目的 `workflow-run/assembly.mjs` 加载受信任的 ESM，也可用 `--assembly <文件>` 指定。默认导出核心定义，或导出接收内置装配并返回新定义的函数。
 
-```js
-export default core => ({
-  ...core,
-  workflows: core.workflows.map(flow => flow.id === 'feature' ? {
-    ...flow,
-    nodes: flow.nodes.map(node => node.key === 'F1' ? {
-      ...node,
-      use: { ...node.use, steps: node.use.steps.map(step =>
-        step.id === 'rules' ? { ...step, order: 5 } : step) },
-    } : node),
-  } : flow),
-})
-```
+节点是流程复用的最小业务单元。流程操作完整节点、公开输入连接和出口。节点的 `expose` 独占输出映射，挂载位置只接收 `key, use, from`。步骤、顺序、授权和验收归节点所有。公共节点升级后所有位置统一使用新定义。仅一个位置需要不同的行为时，以新 ID 声明节点，通过 `api.workflow(id).replaceNode(key, position)` 替换整个位置。注册后的声明只读。同一次装配不能将一个节点 ID 用于多个版本或不同定义。
+
+项目入口先按 `api.workflowId` 选择目标，再动态导入相关模块。该字段未设置时提供完整装配。可用 `registerWorkflow`、`registerNode`、`registerStep`、`registerCapability` 只注册定义，挂载自动登记所引用模块。移除挂载保留注册和源码。核心钩子只能使用核心资源，流程钩子只能使用核心与流程资源，两者均不能读取私有步骤或提出返工。
+
+用 `flow definitions` 核对节点位置 `key` 与定义 `module`、`version`，再查看各节点的 `plan`。改动涉及当前运行的装配摘要时，保留原装配和运行器续接旧待办。
 
 | 挂载 | 调用规则 |
 | --- | --- |
@@ -113,13 +136,13 @@ export default core => ({
 | `core.hooks`、`workflow.hooks` | 通过 `on: 'run.start'` 或 `on: 'node.enter'` 自动调度 |
 | `workflow.transitions` | 以 `{ id, from, to, when? }` 声明出口，`to: '$end'` 表示完成。允许多个出口、回边和自环。多个条件同时满足时停在当前节点。返工边另声明 `on: 'rework'` 和证据条件 |
 
-节点步骤用 `{ status: 'rework', reason, evidence }` 提交返工。运行器评估当前位置的全部返工出口，沿唯一匹配本轮证据的边进入下一轮。零个或多个匹配时，运行留在当前节点并记录原因。1.0.0 插件回执中的 `target` 仍可在步骤记录中查看，实际去向取自流程声明的 `to`。升级前已启动的内置流程，用创建它时的运行器和装配版本续跑。
+节点步骤用 `{ status: 'rework', reason, evidence }` 提交返工。节点 `acceptRework({inputs,step,steps,reason,evidence})` 返回 true 后，运行器评估当前位置的全部返工出口，沿唯一匹配本轮证据的边进入下一轮。转移条件只能读取 `inputs, outputs, evidence, history`。零个或多个匹配时，运行留在当前节点并记录原因。1.0.0 插件回执中的 `target` 仍可在步骤记录中查看，实际去向取自流程声明的 `to`。升级前已启动的内置流程，用创建它时的运行器和装配版本续跑。
 
-节点声明 `id, goal, inputs, outputs, steps, accept`。可执行模块声明 `id, inputs, outputs, run`。契约包含 `id, version, validate`，可选输入包装为 `{ contract, optional: true }`。模块返回 `ok` 和命名输出、`failed` 和原因、`wait` 和待办，或由节点步骤提交带证据的 `rework`。等待模块提供 `resume(context, inputs, reply, checkpoint)` 和适用的答复契约 `reply`。项目应为闭包或外部实现依赖的变更更新模块或装配的 `version`。
+节点声明 `id, version, goal, inputs, outputs, steps, accept`。可执行模块声明 `id, version, inputs, outputs, run`。契约包含 `id, version, validate`，可选输入包装为 `{ contract, optional: true }`。模块返回 `ok` 和命名输出、`failed` 和原因、`wait` 和待办，或由节点步骤提交带证据的 `rework`。发出待办的模块提供 `resume(context, inputs, reply, checkpoint)` 和答复契约 `reply`。项目应为闭包或外部实现依赖的变更更新模块或装配的 `version`。
 
 ## 装配查询能力单元
 
-`loadRunner(root)` 加载项目的 ESM。装配函数可接收第二个参数 `{ loadCapability, addQueryStep }`。前者按单元名称从目标项目的安装环境导入 `capability.mjs`，后者将可选输入、条件步骤、下游消费与本轮验收绑定到指定节点。核心、流程或节点上的 `shared` 仍由装配代码显式声明。
+`loadRunner(root)` 加载项目的 ESM。装配函数使用 `assemble(core, api, integrations)`。`api.loadCapability` 按名称从项目能力目录或安装目录加载实现。`integrations.withQueryNode` 以新 `nodeId` 构造带条件查询和证据验收的节点，返回已接好端口的流程。使用 `api.replaceWorkflow` 注册返回值。节点自己的 `shared` 随节点声明。
 
 将随 npm 包分发的 `examples/query-tools/assembly.mjs` 复制为项目的 `workflow-run/assembly.mjs` 可启用 B2 的 Nacos 示例。也可用 `flow --assembly` 指定装配文件。以下为缺陷流程的启动输入。
 

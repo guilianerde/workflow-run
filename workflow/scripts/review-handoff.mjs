@@ -10,7 +10,7 @@ import {
   createCodeHandoff,
   createDocumentHandoff,
   writeReviewPacket,
-} from '../core/review-handoff.mjs';
+} from '../integrations/review-handoff.mjs';
 
 export const handoff = createCodeHandoff;
 export const documentHandoff = createDocumentHandoff;
@@ -64,4 +64,4 @@ export function main(argv) {
 export { writeReviewPacket };
 
 const invoked = process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url));
-if (invoked) process.exit(main(process.argv.slice(2)));
+if (invoked) process.exitCode = main(process.argv.slice(2));

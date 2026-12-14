@@ -16,6 +16,7 @@ const impact = { basis: '已核对订单页面和履约订阅方', changes: [
   { interface: 'order.updated', change: '暂停派单', audiences: ['履约系统'] },
 ] };
 const changes = impact.changes.map((c, i) => ({ ...c, id: 'C' + (i + 1) }));
+const coverage = [{ criterion: '退款中可见', result: 'passed', evidence: '退款订单显示退款中' }];
 const current = state => state.visits.at(-1);
 
 function project(t, check = [process.execPath, '--version'], docnexusEnv = withLocalDocNexus()) {
@@ -116,6 +117,7 @@ test('安装版 /dev 的 F4A 在原轮恢复，使用 DocNexus 团队模板并�
   assert.equal(preview.impact.affected[0].path, artifact.path);
   assert.ok(preview.impact.affected[0].new_errors.some(e => e.includes('灰度安排')));
 
+  fs.writeFileSync(path.join(root, 'orders.cjs'), 'exports.status = "REFUNDING";\n');
   s = answer(s, '实现前端展示');
   assert.equal(current(s).key, 'F6', s.reason);
   const previousCode = s.pending.data.change.digest;
@@ -156,7 +158,10 @@ test('F4A 收取澄清，契约冲突携证据回 F4，新版重新询问后可�
   assert.equal(done.outputs.artifact, undefined);
   assert.equal(s.pending.data.integrationPlan, undefined);
   assert.equal(fs.existsSync(path.join(root, 'workflow-run/runs', s.id, 'artifacts', visit)), false);
+  fs.writeFileSync(path.join(root, 'orders.cjs'), 'exports.status = "REFUNDING";\n');
   s = answer(s, '实施新版退款方案');
+  assert.equal(current(s).key, 'F6', s.reason);
+  s = answer(s, coverage);
   assert.equal(current(s).key, 'F7', s.reason);
   assert.equal(s.visits.at(-2).steps.verifyIntegration.status, 'skipped');
   s = answer(s, { blockers: [], notes: [] });
@@ -222,6 +227,8 @@ test('按对接方逐项核验契约，失败回 F5 重验，交付只引用本�
   const request = s.pending.id;
   assert.equal(flow(['continue', '--id', s.id]).pending.id, request);
   s = answer(s, [pending, passed]);
+  assert.equal(current(s).key, 'F6', s.reason);
+  s = answer(s, coverage);
   assert.equal(current(s).key, 'F7', s.reason);
   assert.equal(flow(['reply', '--id', s.id, '--request', request, '--input', '-'], [pending, passed]).pending.id, s.pending.id);
   s = answer(s, { blockers: [], notes: ['核对退款处理'] });

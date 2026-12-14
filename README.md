@@ -1,13 +1,13 @@
 # workflow-run — 项目级 Agent Skills
 
-为 Codex、Claude Code、豆包办公、Qwen Code 和 WorkBuddy 安装项目级 skills，覆盖开发、代码审查、只读查询和文档交付。功能开发、缺陷修复和快速开发各有独立流程定义，共用代码运行器。
+为 Codex、Claude Code、豆包办公、Qwen Code 和 WorkBuddy 安装项目级 skills，覆盖开发、代码审查、只读查询和文档交付。开发、审查、文档生成与 Wiki 发布共用 V3 运行器。
 
 ## 全景架构
 
 打开 [workflow-run 全景架构图](docs/architecture.html)，可以从全局组件关系看完整系统：
 
 - 入口与 Skill 编排：`workflow` 路由，`dev`、`devQ`、`project-review` 和各查询 / 文档 Skill 的接入方式
-- 三条流程：功能开发 F1–F8、缺陷修复 B1–B5、快速开发 Q1–Q4，共 18 个节点位置和 40 个业务步骤
+- 开发流程图覆盖功能开发 F1–F8、缺陷修复 B1–B5 和快速开发 Q1–Q4。完整的七条流程见 [V3 接入规范](docs/protocol-v3.md)
 - 核心运行器：装配校验、节点推进、步骤执行、验收与出口选择
 - 共享能力与外部系统：DocNexus、数据库、CodeGraph、Nacos、Wiki，以及核心 / 流程 / 节点三级作用域
 - 状态与证据：运行状态、代码快照、验证、审查、交付与版本化文档的流转
@@ -78,9 +78,17 @@ npx @rowansenne/workflow-run@latest flow show --id "<运行ID>"
 
 用启动命令返回的 `id` 替换 `<运行ID>`。运行状态和待办保存在 `workflow-run/runs/<运行ID>/state.json`。按 `pending` 返回的要求准备 JSON 答复，用 `flow reply` 提交。状态为 `running` 时用 `flow continue`，阻塞原因解决后用 `flow retry`。[运行协议与完整命令](workflow/references/graph-runner.md)
 
+### 项目代码规范
+
+在业务项目根执行 `npx @rowansenne/workflow-run standards infer` 只读查看已有编码习惯和检查工具。用 `standards init` 生成草稿，编辑后通过 `standards preview` 审阅，再用 `standards approve --confirm <摘要>` 锁定版本。已确认的规范可以在项目装配中注册，供开发与审查共用。[项目规范管理与接入](docs/project-standards.md) · [示例装配](examples/standards/workflow-run/assembly.mjs)
+
 ### 扩展流程和查询能力
 
-项目可在 `workflow-run/assembly.mjs` 中调整流程、节点和步骤，并将查询能力挂载到核心、流程或节点。查询步骤可以按输入条件执行，将结果作为当轮诊断或验收的依据。[Nacos 节点示例](examples/query-tools/assembly.mjs) · [数据库与代码图谱示例](examples/query-tools/investigation.mjs)
+[V3 核心接入规范](docs/protocol-v3.md) 已于 2026-12-13 正式冻结。使用 `npx @rowansenne/workflow-run validate` 校验接入。V3 要求可执行模块显式声明版本。升级前完成已有图运行，或保留原版本和装配用于续接。参见 [V3 接入规范](docs/protocol-v3.md) 和 [示例装配](examples/protocol-v3/workflow-run/assembly.mjs)。
+
+[四类模块接入示例](examples/extensions/workflow-run/assembly.mjs)涵盖新增流程、节点、步骤与项目自有能力。用 `flow definitions` 查看步骤绑定和授权。
+
+[节点是流程复用的最小业务单元](docs/protocol-v3.md#模块边界)。项目可在 `workflow-run/assembly.mjs` 中调整流程、替换完整节点和连接出口。步骤、授权和验收由节点定义维护。公共定义升级对全部引用生效，局部定制创建新节点 ID。查询步骤可以按输入条件执行，将结果作为当轮诊断或验收的依据。[Nacos 节点示例](examples/query-tools/assembly.mjs) · [数据库与代码图谱示例](examples/query-tools/investigation.mjs)
 
 查询能力通过 workflow 统一发现和调用。项目在 `workflow-run/assembly.mjs` 里具名导出 `standalone` 名称数组，默认空。用 `workflow-run tools` 查看已发布工具，`workflow-run tools nacos-config --input request.json` 调用。流程内按步骤的 `uses` 授权。[独立入口配置与迁移](docs/installation.md#单独安装查询能力和切换独立入口)
 

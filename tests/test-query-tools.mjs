@@ -145,7 +145,13 @@ test('Nacos 试验：独立安装和真实 CLI 查询，显式挂载后按 B2 �
   const unlisted = await reproduce(await loadRunner(p.root));
   await assert.rejects(hostCall(unlisted), /作用域不可见/);
   assert.equal(requests.length, callsBefore);
-  fs.writeFileSync(extension, mounts.replace('return core;', "b2.steps.find(step => step.id === 'diagnose').uses = ['node.nacos']; return core;"));
+  const variant = (id, change) => mounts.replace('  return core;', `
+    const position = core.workflows.find(f => f.id === 'bug').nodes.find(p => p.key === 'B2');
+    const use = api.defineNode({ ...position.use, id: '${id}',
+      steps: position.use.steps.map(step => step.id !== 'diagnose' ? step : { ...step, ${change} }) });
+    api.workflow('bug').replaceNode('B2', { ...position, use });
+    return core;`);
+  fs.writeFileSync(extension, variant('nacos-host', "uses: ['node.nacos']"));
   assert.deepEqual(await directory(), []);
   const authorized = await loadRunner(p.root);
   const waiting = await reproduce(authorized);
@@ -169,10 +175,8 @@ test('Nacos 试验：独立安装和真实 CLI 查询，显式挂载后按 B2 �
   assert.equal(requests.length, callsBefore + 2);
 
   // 同节点的消费步骤尝试重新查询时，独立发布也不能赋予步骤调用权限。
-  fs.writeFileSync(extension, (mounts + publish).replace('return core;', `
-    const diagnose = b2.steps.find(step => step.id === 'diagnose');
-    diagnose.use.run = async ctx => ctx.call('node.nacos', { request: { dataId: 'flags.json' } });
-    return core;`));
+  fs.writeFileSync(extension, variant('nacos-denied', `use: { ...step.use, id: 'unauthorized.diagnose',
+    run: async ctx => ctx.call('node.nacos', { request: { dataId: 'flags.json' } }) }`) + publish);
   const denied = await reproduce(await loadRunner(p.root), { nacosFlag: q });
   assert.equal(denied.status, 'blocked');
   assert.match(denied.reason, /作用域不可见.*node.nacos/);

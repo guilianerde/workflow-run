@@ -16,7 +16,7 @@ function git(root, args) {
 }
 
 // 广度优先找文件，限制数量，避免大仓库扫描过久
-function findFiles(root, test, limit = 3000) {
+export function findFiles(root, test, limit = 3000) {
   const out = [];
   const queue = [root];
   let seen = 0;
@@ -117,16 +117,12 @@ export function inferToolchain(root, { env = process.env } = {}) {
   return { toolchain: tc, evidence };
 }
 
-export function inferProfile(root, { env = process.env } = {}) {
-  const draft = { main_branch: '', build: '', test: '', test_single: '', lint: '', config_center: '', job_annotation: '' };
+// 规范推断只需要仓库内的命令及依据，无需读取个人工具链或配置中心。
+export function inferCommands(root) {
+  const draft = { build: '', test: '', test_single: '', lint: '' };
   const evidence = {};
   const set = (k, v, why) => { if (v && !draft[k]) { draft[k] = v; evidence[k] = why; } };
   const exists = (f) => fs.existsSync(path.join(root, f));
-
-  // 主分支
-  const head = git(root, ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD']);
-  if (head) set('main_branch', head.replace(/^origin\//, ''), 'git symbolic-ref refs/remotes/origin/HEAD');
-  else for (const b of ['main', 'master']) if (git(root, ['rev-parse', '--verify', '--quiet', `refs/heads/${b}`])) { set('main_branch', b, `本地存在 ${b} 分支`); break; }
 
   // Makefile 目标视为项目约定，优先
   const mk = makeTargets(root);
@@ -176,6 +172,17 @@ export function inferProfile(root, { env = process.env } = {}) {
     if (/\[tool\.ruff/.test(py) || exists('ruff.toml')) set('lint', 'ruff check .', 'ruff 配置');
     else if (/\[tool\.flake8|flake8/.test(py) || exists('.flake8')) set('lint', 'flake8', 'flake8 配置');
   }
+
+  return { draft, evidence, javaBuild, pom, gradleFile };
+}
+
+export function inferProfile(root, { env = process.env } = {}) {
+  const { draft: commands, evidence, javaBuild, pom, gradleFile } = inferCommands(root);
+  const draft = { main_branch: '', ...commands, config_center: '', job_annotation: '' };
+  const set = (k, v, why) => { if (v && !draft[k]) { draft[k] = v; evidence[k] = why; } };
+  const head = git(root, ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD']);
+  if (head) set('main_branch', head.replace(/^origin\//, ''), 'git symbolic-ref refs/remotes/origin/HEAD');
+  else for (const b of ['main', 'master']) if (git(root, ['rev-parse', '--verify', '--quiet', `refs/heads/${b}`])) { set('main_branch', b, `本地存在 ${b} 分支`); break; }
 
   // 配置中心：构建文件依赖优先，其次配置文件
   const cc = [

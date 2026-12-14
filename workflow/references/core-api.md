@@ -1,6 +1,6 @@
 # Workflow Core 内部接口
 
-代码流程的 SDK 入口由本文件对应的 `core/index.mjs` 导出。`await loadRunner(root)` 加载项目装配，`createWorkflow({ root, assembly }).flows` 接收直接导入的定义。以下接口继续服务既有需求、产物及旧运行。[代码流程运行协议](graph-runner.md)
+代码流程的 SDK 入口由本文件对应的 `core/index.mjs` 导出。`await loadRunner(root)` 加载项目装配，`createWorkflow({ root, assembly }).flows` 接收直接导入的定义。V3 在同一入口导出 defineCore、defineWorkflow、defineNode、defineStep、defineHook、defineCapability、defineGuide、defineRule 和 defineStandalone。用 `loadRunner(root, { workflowId })` 重新装配目标流程，同步 SDK 使用显式传入的快照。装配编辑器由 `editAssembly(core)` 提供。四类注册入口是 `registerWorkflow`、`registerNode`、`registerStep` 和 `registerCapability`。节点公开输出由自身的 `expose` 决定，返工证据由 `acceptRework` 校验。它可以更换流程、完整节点、出口及上层共享能力。已注册模块只读，节点须提供正整数版本。局部定制创建新节点 ID，步骤与权限在节点定义中维护。项目装配函数的第二个参数提供同样的编辑方法和 `loadCapability`，第三个参数提供业务适配器。以下接口继续服务既有需求、产物及旧运行。[代码流程运行协议](graph-runner.md)
 
 状态：第一阶段内部接口契约已冻结（2026-11-17）。本接口只供同包 Skills 和内部 Node.js 调用，不是第二阶段外部协议。
 

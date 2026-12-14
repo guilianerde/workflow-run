@@ -45,6 +45,23 @@ test('npm 发布包：安装 CLI、全部 skills、执行已安装脚本、卸�
   assert.ok(fs.existsSync(path.join(quickRoot, '.claude/commands/devQ.md')));
   assert.equal(fs.existsSync(path.join(quickRoot, '.claude/skills/dev')), false);
   assert.equal(fs.existsSync(path.join(quickRoot, '.docnexus')), false);
+  const standards = (...args) => JSON.parse(run(process.execPath, [cli, 'standards', ...args], quickRoot));
+  const draft = standards('init');
+  assert.equal(draft.approved, false);
+  standards('approve', '--confirm', draft.digest);
+  const extension = path.join(tmp, 'extension');
+  fs.cpSync(path.join(installed, 'examples/extensions'), extension, { recursive: true });
+  fs.writeFileSync(path.join(extension, 'request.json'), JSON.stringify({ text: ' demo ' }));
+  const externalFlow = JSON.parse(run(process.execPath, [cli, 'flow', 'start', '--context-only',
+    '--workflow', 'labels', '--input', 'request.json'], extension));
+  assert.deepEqual(externalFlow.outputs, { text: 'DEMO' });
+  const sampleStandards = path.join(installed, 'examples/standards');
+  assert.ok(JSON.parse(run(process.execPath, [cli, 'standards', 'check'], sampleStandards)).approved);
+  fs.copyFileSync(path.join(sampleStandards, 'workflow-run/assembly.mjs'), path.join(quickRoot, 'workflow-run/assembly.mjs'));
+  run(process.execPath, [cli, 'upgrade'], quickRoot);
+  assert.equal(standards('check').digest, draft.digest);
+  const definitions = run(process.execPath, ['.claude/skills/workflow/scripts/flow.mjs', 'definitions'], quickRoot);
+  assert.equal(JSON.parse(definitions).length, 7);
   // 首页和专题文档随包分发，包内相对链接也必须存在。
   const docs = ['README.md', ...fs.readdirSync(path.join(installed, 'docs')).filter((f) => f.endsWith('.md')).map((f) => `docs/${f}`)];
   for (const doc of docs) {

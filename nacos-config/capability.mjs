@@ -1,3 +1,4 @@
+import { defineCapability } from '../workflow/core/api.mjs';
 import { readConfiguration } from './scripts/config.mjs';
 
 const text = value => typeof value === 'string' && value.trim().length > 0;
@@ -11,9 +12,10 @@ const request = { id: 'nacos-query', version: 1, validate(value) {
 const result = { id: 'nacos-snapshot', version: 1, validate: value => !!value && text(value.source?.data_id) &&
   text(value.source.sha256) && text(value.source.read_at) && !!value.values && typeof value.values === 'object' };
 
-export default {
-  id: 'nacos.read', inputs: { request }, outputs: { result }, idempotent: true,
+export default defineCapability({
+  version: 1,
+  id: 'nacos-config', inputs: { request }, outputs: { result }, idempotent: true,
   async run(ctx, { request }) {
     return { status: 'ok', outputs: { result: await readConfiguration(request, { cwd: ctx.root }) } };
   },
-};
+});

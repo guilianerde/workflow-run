@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { builtins } from '../workflow/flows/index.mjs';
+import { builtins } from '../workflow/assembly.mjs';
 import { fileURLToPath } from 'node:url';
 import { loadSkills, deriveMeta, validCategory, TEMPLATE_CATEGORY } from '../bin/skills.mjs';
 
@@ -47,25 +47,25 @@ test('源码目录区分宿主入口、能力单元和纯指引，拒绝混装�
 });
 
 test('每个宿主入口有明确用途，代码流程与入口对应，步骤指引不注册为 Skill', () => {
-  const flows = { dev: ['feature', 'bug'], devq: ['devQ'], 'project-review': ['project-review'] };
-  const documents = { 'create-tech-md-doc': 'tech', 'create-release-md-doc': 'release', 'md-to-wiki': 'wiki' };
-  assert.deepEqual(hostSkills.map(s => s.name).sort(), ['workflow', ...Object.keys(flows), ...Object.keys(documents)].sort());
+  const flows = { dev: ['feature', 'bug'], devq: ['devQ'], 'project-review': ['project-review'],
+    'create-tech-md-doc': ['tech'], 'create-release-md-doc': ['release'], 'md-to-wiki': ['wiki'] };
+  assert.deepEqual(hostSkills.map(s => s.name).sort(), ['workflow', ...Object.keys(flows)].sort());
   assert.deepEqual(builtins.workflows.map(f => f.id).sort(), Object.values(flows).flat().sort());
   const routes = read('workflow/references/routing.md');
-  for (const name of Object.keys({ ...flows, ...documents })) {
+  for (const name of Object.keys(flows)) {
     assert.ok(routes.includes('`' + name + '`'), name);
     const entry = read(name + '/SKILL.md.tpl');
-    if (documents[name]) {
-      assert.ok(entry.includes('kind `' + documents[name] + '`'), name);
-    } else {
-      assert.match(entry, /--context-only/);
-      const start = name === 'devq' ? read('devq/scripts/start.mjs') : entry;
-      for (const flow of flows[name]) assert.ok(start.includes('--workflow ' + flow) || start.includes("workflowId: '" + flow + "'"), flow);
-    }
+    assert.match(entry, /--context-only/);
+    const start = name === 'devq' ? read('devq/scripts/start.mjs') : entry;
+    for (const flow of flows[name]) assert.ok(start.includes('--workflow ' + flow) || start.includes("workflowId: '" + flow + "'"), flow);
   }
-  for (const dir of ['shared', 'workflow/flows', ...skills.map(s => s.name + '/references')]) {
+  for (const dir of ['shared', 'workflow/workflows', ...skills.map(s => s.name + '/references')]) {
     if (!fs.existsSync(path.join(REPO, dir))) continue;
     for (const file of fs.readdirSync(path.join(REPO, dir), { recursive: true })) {
+      if (dir === 'workflow/workflows' && path.basename(file) === 'capability.mjs') {
+        assert.match(file.split(path.sep).join('/'), /^[^/]+\/(?:nodes\/[^/]+\/)?capabilities\/[^/]+\/capability\.mjs$/);
+        continue;
+      }
       assert.doesNotMatch(path.basename(file), /^(?:skill\.json|SKILL\.md(?:\.tpl)?|(?:capability|standalone)\.mjs)$/, dir + '/' + file);
     }
   }
@@ -83,6 +83,7 @@ test('description 不超过 1024 字符（Agent Skills 规范上限，超出的�
   for (const s of hostSkills) {
     const d = /^description: "([^"]*)"/m.exec(read(`${s.name}/SKILL.md.tpl`))?.[1];
     assert.ok(d, `${s.name}：缺少 description`);
+    assert.doesNotMatch(d, /[<>]/, s.name + ' 的描述应使用普通文本');
     assert.ok(d.length <= 1024, `${s.name}：description ${d.length} 字符`);
   }
 });
@@ -193,7 +194,9 @@ test('shared 声明的文件都存在，且每个共享文件至少被一个 ski
 function skillGuidance(name) {
   const entry = read(`${name}/SKILL.md.tpl`);
   const references = [...entry.matchAll(/\]\((references\/[\w.-]+\.md)(?:#[^)]*)?\)/g)];
-  return [entry, ...references.map(([, ref]) => read(`${name}/${ref}`))].join('\n');
+  const guides = { 'create-tech-md-doc': 'tech', 'create-release-md-doc': 'release' };
+  const collect = guides[name] ? read(`workflow/workflows/${guides[name]}/guides/collect.md`) : '';
+  return [entry, collect, ...references.map(([, ref]) => read(`${name}/${ref}`))].join('\n');
 }
 
 test('docnexus 分类名称合法，写入指引按声明经 resolve.mjs category 取用', () => {
@@ -218,7 +221,7 @@ test('docnexus.readFrom 只引用已声明分类的 skill，读取指引经 know
     const from = s.docnexus?.readFrom ?? [];
     for (const n of from) assert.ok(byName.get(n)?.docnexus?.category, `${s.name} readFrom ${n}：该 skill 不存在或没有声明分类`);
     const md = skillGuidance(s.name);
-    assert.equal(md.includes(`knowledge.mjs ${s.name}`), from.length > 0, `${s.name}：readFrom 与指引中的 knowledge.mjs 调用不一致`);
+    assert.equal(md.includes(`knowledge.mjs ${s.name}`) || md.includes('调用 `workflow.knowledge`'), from.length > 0, `${s.name}：readFrom 与指引中的 knowledge.mjs 调用不一致`);
   }
 });
 

@@ -775,6 +775,7 @@ test('安装后的独立审查按 R1–R7 续接，拒绝遗漏和过期证据�
   assert.equal(runs.length, 1);
   assert.equal(runs[0].status, 'completed');
   assert.equal(runs[0].context.flowId, id);
+  assert.deepEqual(Object.keys(runs[0].steps), ['archive']);
   assert.deepEqual(runs[0].review.result.coverage.reviewed, ['app.js']);
 });
 

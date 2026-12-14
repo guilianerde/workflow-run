@@ -7,8 +7,8 @@ import http from 'node:http';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createRunner, builtins, compileAssembly, contract } from '../workflow/core/index.mjs';
-import { selectTransition } from '../workflow/core/assembly.mjs';
-import { snapshot, verification } from '../workflow/flows/modules.mjs';
+import { selectTransition } from '../workflow/core/assembly/index.mjs';
+import { snapshot, verification } from '../workflow/shared/modules.mjs';
 import { quotaDecision } from '../scripts/codex-quota-retry.mjs';
 import { withLocalDocNexus } from './helpers/docnexus-pkg.mjs';
 
@@ -41,10 +41,10 @@ function project(t) {
 }
 const current = s => s.visits.at(-1);
 const ok = outputs => ({ status: 'ok', outputs });
-const text = contract('text', x => typeof x === 'string');
-const unit = (id, run = () => ok({})) => ({ id, inputs: {}, outputs: {}, run });
+const text = contract('fixture-text', x => typeof x === 'string');
+const unit = (id, run = () => ok({})) => ({ id, version: 1, inputs: {}, outputs: {}, run });
 function simple(steps, extensions = {}) {
-  const def = { id: 'work', goal: 'work', inputs: {}, outputs: {}, accept: () => ({ pass: true }), steps, ...extensions };
+  const def = { id: 'work', version: 1, goal: 'work', inputs: {}, outputs: {}, accept: () => ({ pass: true }), steps, ...extensions };
   return { workflows: [{ id: 'custom', inputs: {}, entry: 'N', nodes: [{ key: 'N', use: def }], transitions: [{ id: 'finish', from: 'N', to: '$end' }] }] };
 }
 const send = (runner, state, reply) => runner.reply({ id: state.id, requestId: state.pending.id, reply });
@@ -107,6 +107,8 @@ test('默认 feature 实际从 F1 到 F8，读取 Wiki、合并依赖、正常�
   assert.equal(s.pending.recipient, 'user');
   assert.match(s.pending.prompt, /验收/);
   s = await send(runner, s, check);
+  assert.equal(current(s).key, 'F6');
+  s = await send(runner, s, [{ criterion: '命中返回订单', result: 'passed', evidence: '命中订单回归通过' }]);
   assert.equal(current(s).key, 'F7', s.reason);
   assert.equal(s.pending.data.verification.exitCode, 0);
   assert.match(s.pending.prompt, /未验证/);
@@ -134,6 +136,9 @@ test('默认 bug 的同一真实检查先失败，B4 带证据返工 B3，修复
   assert.equal(s.pending.data.source.text, '检查失败');
   const reproduction = { id: 'original', actual: 'broken', expected: 'fixed', steps: ['run check'] };
   s = await send(runner, s, reproduction);
+  const proof = { kind: 'target', reproductionId: 'original', file: 'check.cjs', assertion: "=== 'fixed' ? 0 : 1", evidence: '读到 broken' };
+  assert.equal(current(s).key, 'B1');
+  s = await send(runner, s, proof);
   const diagnosis = runner.context(s.id);
   assert.equal(diagnosis.node, 'B2');
   assert.equal(diagnosis.step, 'diagnose');
@@ -165,6 +170,8 @@ test('默认 bug 的同一真实检查先失败，B4 带证据返工 B3，修复
   assert.ok(s.visits.find(v => v.key === 'B3').supersededBy);
   fs.writeFileSync(path.join(root, 'value'), 'fixed');
   s = await send(runner, s, '修正值');
+  assert.equal(current(s).key, 'B4');
+  s = await send(runner, s, { ...proof, evidence: '同一用例读到 fixed' });
   assert.equal(current(s).key, 'B5', s.reason);
   assert.equal(s.pending.data.verification.exitCode, 0);
   assert.equal(s.pending.recipient, 'host');
@@ -203,31 +210,31 @@ test('Windows 检查可直接使用 npm 和批处理入口，保留参数边界'
   fs.writeFileSync(path.join(root, folder, 'report-args.bat'), `@"${process.execPath}" args.cjs %*\r\n`);
 
   const verify = verification('test.check');
-  const change = snapshot({ root, runInputs: {} });
+  const change = snapshot({ root });
   const args = ['two words', 'c&d', '"quoted"&keep', 'C:\\settings dir\\', '%PATH%', '!literal!^'];
   for (const file of ['report-args', path.join(folder, 'report-args'), path.join(root, folder, 'report-args.bat')]) {
     const check = [file, ...args];
-    const result = await verify.run({ root, runInputs: { check } }, { change });
+    const result = await verify.run({ root }, { change, check });
     assert.equal(result.status, 'ok', result.reason);
     assert.deepEqual(result.outputs.verification.command, check);
     assert.deepEqual(JSON.parse(result.outputs.verification.stdout), args);
   }
 
-  const result = await verify.run({ root, runInputs: { check: ['npm', '--version'] } }, { change });
+  const result = await verify.run({ root }, { change, check: ['npm', '--version'] });
   assert.equal(result.status, 'ok', result.reason);
   assert.match(result.outputs.verification.stdout, /^\d+\.\d+\.\d+/);
 
-  await assert.rejects(verify.run({ root, runInputs: { check: ['report-args', 'first\nsecond'] } }, { change }),
+  await assert.rejects(verify.run({ root }, { change, check: ['report-args', 'first\nsecond'] }),
     /无法启动检查命令 .*EINVAL.*已解析到 .*report-args\.cmd/);
 });
 
 test('同一个内置审查节点在不同流程中按装配返回不同位置', async t => {
   const review = builtins.workflows.find(f => f.id === 'feature').nodes.find(n => n.key === 'F7').use;
-  const revision = { id: 'revision', goal: '接收返工证据', inputs: {}, outputs: {}, steps: [], accept: () => ({ pass: true }) };
+  const revision = { id: 'revision', version: 1, goal: '接收返工证据', inputs: {}, outputs: {}, steps: [], accept: () => ({ pass: true }) };
   const workflows = ['F5', 'B3'].map(destination => ({
     id: 'route-' + destination, entry: 'Review', inputs: review.inputs,
     nodes: [
-      { key: 'Review', use: review, from: { change: 'run.input.change', verification: 'run.input.verification' }, expose: { review: 'review.review' } },
+      { key: 'Review', use: review, from: { change: 'run.input.change', verification: 'run.input.verification' } },
       { key: destination, use: revision },
     ],
     transitions: [
@@ -254,14 +261,16 @@ test('同一个内置审查节点在不同流程中按装配返回不同位置',
 });
 
 test('旧插件回执的 target 仅供查看，证据须唯一匹配一个返工出口', async t => {
-  const legacy = unit('legacy.review', ({ runInputs }) => ({
-    status: 'rework', target: 'Plan', reason: '需要修订', evidence: { finding: runInputs.finding },
+  const legacy = unit('legacy.review', (_, { finding }) => ({
+    status: 'rework', target: 'Plan', reason: '需要修订', evidence: { finding },
   }));
-  const core = simple([{ id: 'review', use: legacy }]);
+  legacy.inputs = { finding: text };
+  const core = simple([{ id: 'review', use: legacy, from: { finding: 'run.input.finding' } }]);
   const flow = core.workflows[0];
+  flow.nodes[0].use.acceptRework = ({ evidence }) => typeof evidence.finding === 'string';
   flow.inputs = { finding: text };
   for (const [key, finding] of [['Plan', 'design'], ['Fix', 'code']]) {
-    flow.nodes.push({ key, use: { id: key, goal: key, inputs: {}, outputs: {}, steps: [], accept: () => ({ pass: true }) } });
+    flow.nodes.push({ key, use: { id: key, version: 1, goal: key, inputs: {}, outputs: {}, steps: [], accept: () => ({ pass: true }) } });
     flow.transitions.push(
       { id: 'revise-' + key, from: 'N', to: key, on: 'rework', when: ({ evidence }) => [finding, 'both'].includes(evidence.finding) },
       { id: 'finish-' + key, from: key, to: '$end' },
@@ -352,6 +361,8 @@ test('CLI 加载项目装配，状态可跨进程续接，旧版本不会误跑'
   assert.equal(s.status,'waiting_host');
   assert.equal(JSON.parse(invoke(['show','--id',s.id]).stdout).pending.id,s.pending.id);
   fs.appendFileSync(file,'// changed\n');
+  assert.equal(invoke(['continue','--id',s.id]).status, 0);
+  fs.writeFileSync(file, 'export default defaults => ({...defaults, version: 8})');
   assert.match(invoke(['continue','--id',s.id]).stderr,/装配版本/);
 });
 
@@ -371,8 +382,17 @@ test('真实 Wiki REST 适配器读取一次，项目调整规则加载顺序与
   fs.writeFileSync(path.join(dir,'wiki-config.json'), JSON.stringify({enabled:true,wiki:{base_url:url,api_token:'fixture'}}));
   const local = path.join(root,'workflow-run');
   fs.mkdirSync(local);
-  fs.writeFileSync(path.join(local,'assembly.mjs'), `export default core => ({...core, workflows: core.workflows.map(f => f.id !== 'feature' ? f :
-    {...f, nodes:f.nodes.map(n => n.key !== 'F1' ? n : {...n, use:{...n.use,steps:n.use.steps.map(s=>s.id === 'rules'?{...s,order:5}:s)}})})})`);
+  fs.writeFileSync(path.join(local,'assembly.mjs'), `export default (core, api) => {
+    const position = core.workflows.find(f => f.id === 'feature').nodes.find(n => n.key === 'F1');
+    const use = api.defineNode({ ...position.use, id: 'early-review-intake', guides: [],
+      steps: position.use.steps.map(s => {
+        if (s.id === 'rules') return { ...s, order: 5 };
+        if (s.id === 'understand') return { ...s, guides: [] };
+        return s;
+      }) });
+    api.workflow('feature').replaceNode('F1', { ...position, use });
+    return core;
+  }`);
   const { loadRunner } = await import('../workflow/core/index.mjs');
   const runner = await loadRunner(root);
   let s = await runner.start({workflowId:'feature',inputs:{source:{wikiUrl:url+'/pages/viewpage.action?pageId=123'}}});
@@ -395,6 +415,8 @@ test('F1 验收受阻后只重取受影响的结果，并拒绝伪造上游端�
   s = await runner.retry({id:s.id,inputs:{source:{text:'draft 2'}}});
   assert.equal(current(s).id,visit);
   assert.equal(s.pending.data.prd.text,'draft 2');
+  assert.equal(current(s).steps.review, undefined);
+  assert.ok(current(s).attempts.some(op => op.id === review));
   s = await send(runner,s,{points:[],criteria:['valid'],questions:[]});
   assert.equal(current(s).steps.rules.id,rules);
   assert.notEqual(current(s).steps.review.id,review);
@@ -407,7 +429,7 @@ test('F1 验收受阻后只重取受影响的结果，并拒绝伪造上游端�
 test('F1 等待知识查询后恢复相同的需求指引，并带回原文和本次查询证据', async t => {
   const root = installWorkflow(rootFor(t));
   const core = { ...builtins, shared: builtins.shared.map(mount => mount.id !== 'knowledge' ? mount : {
-    ...mount, use: { ...mount.use, reply: text,
+    ...mount, use: { ...mount.use, id: 'fixture.knowledge', reply: text,
       run: (_ctx, data) => ({ status: 'wait', request: { recipient: 'host', prompt: '提供知识记录', data } }),
       resume: (_ctx, _inputs, record) => ok({ documents: { categories: [record] } }),
     },
@@ -467,9 +489,9 @@ test('进程在外部写入后退出，原操作可核对；不明结果阻塞�
   const cli = (args,input) => spawnSync(process.execPath,[command,'flow',...args,'--assembly',file,'--root',root],{input:JSON.stringify(input),encoding:'utf8'});
   for (const canRecover of [true,false]) {
     fs.writeFileSync(file,`import fs from 'node:fs'; import path from 'node:path';
-      const m={id:'publish',inputs:{},outputs:{},run(ctx){fs.appendFileSync(path.join(ctx.root,ctx.runId+'.receipt'),ctx.operationId+'\\n');process.exit(23)},
+      const m={id:'publish',version:1,inputs:{},outputs:{},run(ctx){fs.appendFileSync(path.join(ctx.root,ctx.runId+'.receipt'),ctx.operationId+'\\n');process.exit(23)},
       ${canRecover ? "recover(ctx){if(!fs.readFileSync(path.join(ctx.root,ctx.runId+'.receipt'),'utf8').includes(ctx.operationId)) throw Error('no receipt');return {status:'ok',outputs:{}}}" : ''}};
-      export default {workflows:[{id:'job',inputs:{},entry:'N',nodes:[{key:'N',use:{id:'node',goal:'publish',inputs:{},outputs:{},steps:[{id:'publish',use:m}],accept:()=>({pass:true})}}],transitions:[{id:'end',from:'N',to:'$end'}]}]};`);
+      export default {workflows:[{id:'job',inputs:{},entry:'N',nodes:[{key:'N',use:{id:'node',version:1,goal:'publish',inputs:{},outputs:{},steps:[{id:'publish',use:m}],accept:()=>({pass:true})}}],transitions:[{id:'end',from:'N',to:'$end'}]}]};`);
     const id=canRecover?'recoverable':'unknown';
     assert.equal(cli(['start','--workflow','job','--id',id]).status,23);
     const p=cli(['continue','--id',id]); assert.equal(p.status,0,p.stderr);
@@ -503,13 +525,13 @@ test('额度恢复条件仅接受原目标的真实额度中断和服务端恢�
 
 test('普通多出口按条件只走实际分支，汇合端口绑定到所选生产者的访问轮次',async t=>{
   const choice=contract('choice',v=>['left','right','both','neither'].includes(v));
-  const source = { id:'get',inputs:{choice},outputs:{choice},run:(_ctx,args)=>ok(args) };
-  const start = {id:'split',goal:'选择',inputs:{choice},outputs:{choice},steps:[{id:'get',use:source,from:{choice:'node.choice'}}],accept:()=>({pass:true})};
-  const producer = label => ({id:label,goal:label,inputs:{},outputs:{value:text},steps:[{id:'make',use:{...unit(label,()=>ok({value:label})),outputs:{value:text}}}],accept:()=>({pass:true})});
-  const merge = {id:'merge',goal:'汇合',inputs:{value:text},outputs:{value:text},steps:[{id:'use',use:{id:'copy',inputs:{value:text},outputs:{value:text},run:(_ctx,args)=>ok(args)},from:{value:'node.value'}}],accept:()=>({pass:true})};
+  const source = { id:'get',version:1,inputs:{choice},outputs:{choice},run:(_ctx,args)=>ok(args) };
+  const start = {id:'split',version:1,expose:{choice:'get.choice'},goal:'选择',inputs:{choice},outputs:{choice},steps:[{id:'get',use:source,from:{choice:'node.choice'}}],accept:()=>({pass:true})};
+  const producer = label => ({id:label,version:1,expose:{value:'make.value'},goal:label,inputs:{},outputs:{value:text},steps:[{id:'make',use:{...unit(label,()=>ok({value:label})),outputs:{value:text}}}],accept:()=>({pass:true})});
+  const merge = {id:'merge',version:1,expose:{value:'use.value'},goal:'汇合',inputs:{value:text},outputs:{value:text},steps:[{id:'use',use:{id:'copy',version:1,inputs:{value:text},outputs:{value:text},run:(_ctx,args)=>ok(args)},from:{value:'node.value'}}],accept:()=>({pass:true})};
   const flow = {id:'paths',entry:'S',inputs:{choice},nodes:[
-    {key:'C',use:merge,expose:{value:'use.value'}},{key:'R',use:producer('right'),expose:{value:'make.value'}},
-    {key:'L',use:producer('left'),expose:{value:'make.value'}},{key:'S',use:start,from:{choice:'run.input.choice'},expose:{choice:'get.choice'}},
+    {key:'C',use:merge},{key:'R',use:producer('right')},
+    {key:'L',use:producer('left')},{key:'S',use:start,from:{choice:'run.input.choice'}},
   ],transitions:[
     {id:'r',from:'S',to:'R',when:({outputs})=>['right','both'].includes(outputs.choice)},
     {id:'l',from:'S',to:'L',when:({outputs})=>['left','both'].includes(outputs.choice)},
@@ -555,16 +577,16 @@ test('人工复现的 B4 使用同一用例新轮次的观察，审查期间改�
 
 test('同一查询模块可作步骤和共享能力，新增路线只修改装配',async t=>{
   const calls=[];
-  const query={id:'lookup',inputs:{},outputs:{value:text},run(ctx){calls.push(ctx.operationId);return ok({value:'item'});}};
+  const query={id:'lookup',version:1,inputs:{},outputs:{value:text},run(ctx){calls.push(ctx.operationId);return ok({value:'item'});}};
   const consumer={...unit('consume'),inputs:{first:text},outputs:{value:text},async run(ctx,args){
     const a=await ctx.call('core.lookup',{}), b=await ctx.call('core.lookup',{});
     return ok({value:[args.first,a.value,b.value].join('+')});
   }};
   const extra=simple([{id:'load',use:query},{id:'consume',use:consumer,from:{first:'load.value'},uses:['core.lookup']}]).workflows[0];
-  extra.nodes[0].use.outputs={value:text};extra.nodes[0].expose={value:'consume.value'};
+  extra.nodes[0].use.outputs={value:text};extra.nodes[0].use.expose={value:'consume.value'};
   const core={...builtins,workflows:[...builtins.workflows,extra],shared:[...builtins.shared,{id:'lookup',use:query}]};
   const runner=createRunner({root:rootFor(t),core});
-  assert.deepEqual(runner.definitions().map(f=>f.id),['feature','bug','devQ','project-review','custom']);
+  assert.deepEqual(runner.definitions().map(f=>f.id),['feature','bug','devQ','project-review','tech','release','wiki','custom']);
   query.run=()=>{throw new Error('已经编译的运行不能被外部声明对象更改');};
   const s=await runner.start({workflowId:'custom'});
   assert.equal(s.outputs.value,'item+item+item');
@@ -621,7 +643,7 @@ test('宿主查询串行领取、复用同一提交，显式重查和同时答�
   };
   const query = { ...unit('query'), inputs: { q: text }, outputs: { value: text },
     async run(_ctx, { q }) { starts++; await entered(); return ok({ value: q }); } };
-  const owner = { ...unit('work'), run: () => ({ status: 'wait', request: { recipient: 'host', prompt: 'find' } }),
+  const owner = { ...unit('work'), reply: contract('done', r => r && Object.keys(r).length === 0), run: () => ({ status: 'wait', request: { recipient: 'host', prompt: 'find' } }),
     resume: () => { answers++; return ok({}); } };
   const core = simple([{ id: 'work', uses: ['core.query'], use: owner }]);
   core.shared = [{ id: 'query', use: query }];
@@ -671,14 +693,14 @@ test('宿主查询崩溃后沿用操作标识恢复或核对，回到原待办�
     fs.writeFileSync(file, `
       import fs from 'node:fs';
       import path from 'node:path';
-      const tool = {id:'lookup',inputs:{},outputs:{},run(ctx) {
+      const tool = {id:'lookup',version:1,inputs:{},outputs:{},run(ctx) {
         fs.appendFileSync(path.join(ctx.root,ctx.runId+'.log'),ctx.operationId+'\\n');
         process.exit(23);
       }, ${recovery ? "recover(ctx){if(fs.readFileSync(path.join(ctx.root,ctx.runId+'.log'),'utf8').trim()!==ctx.operationId) throw Error('bad receipt'); return {status:'ok',outputs:{}}}" : ''}};
-      const work = {id:'work',inputs:{},outputs:{},run:()=>({status:'wait',request:{recipient:'host',prompt:'look up'}}),
+      const work = {id:'work',version:1,inputs:{},outputs:{},reply:{id:'done',version:1,validate:r=>r && Object.keys(r).length===0},run:()=>({status:'wait',request:{recipient:'host',prompt:'look up'}}),
         resume:()=>({status:'ok',outputs:{}})};
       export default {shared:[{id:'lookup',use:tool}],workflows:[{id:'job',inputs:{},entry:'N',nodes:[{key:'N',
-        use:{id:'node',goal:'look up',inputs:{},outputs:{},steps:[{id:'work',use:work,uses:['core.lookup']}],accept:()=>({pass:true})}}],
+        use:{id:'node',version:1,goal:'look up',inputs:{},outputs:{},steps:[{id:'work',use:work,uses:['core.lookup']}],accept:()=>({pass:true})}}],
         transitions:[{id:'done',from:'N',to:'$end'}]}]};`);
     const first = read(['start', '--workflow', 'job', '--id', id]);
     const call = ['call', '--id', id, '--request', first.pending.id, '--name', 'core.lookup', '--input', '-'];
@@ -708,7 +730,7 @@ test('宿主查询失败保留原问题；同一步骤的新待办重新授权�
     return ++attempts === 1 ? { status: 'failed', reason: 'offline' } : ok({});
   } };
   const wait = () => ({ status: 'wait', request: { recipient: 'host', prompt: 'lookup' } });
-  const owner = { ...unit('step'), run: wait, resume: (_ctx, _args, done) => done ? ok({}) : wait() };
+  const owner = { ...unit('step'), reply: contract('decision', r => typeof r === 'boolean'), run: wait, resume: (_ctx, _args, done) => done ? ok({}) : wait() };
   const core = simple([{ id: 'step', use: owner, uses: ['core.lookup'] }]);
   core.shared = [{ id: 'lookup', use: lookup }];
   const runner = createRunner({ root: rootFor(t), core });

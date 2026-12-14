@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="workflow-run 全景架构：10 个项目级 Agent Skills、3 条代码流程、18 个节点、40 个业务步骤，以及核心运行器、共享能力、外部集成与本地状态。">
+  <meta name="description" content="workflow-run 全景架构：10 个项目级 Agent Skills、7 条代码流程、38 个节点、70 个业务步骤，以及核心运行器、共享能力、外部集成与本地状态。">
   <title>workflow-run 全景架构</title>
   <style>
     :root {
@@ -844,9 +844,9 @@
             <p class="kicker">CURRENT ASSEMBLY / 2026.12.07</p>
             <div class="metric-grid">
               <div class="metric"><b>10</b><span>随包 Skill<br>4 组职责</span></div>
-              <div class="metric"><b>3</b><span>内置流程<br>feature / bug / devQ</span></div>
-              <div class="metric"><b>18</b><span>节点位置<br>9 + 5 + 4</span></div>
-              <div class="metric"><b>40</b><span>业务步骤<br>不含节点进入钩子</span></div>
+              <div class="metric"><b>7</b><span>内置流程<br>开发、审查、文档与发布</span></div>
+              <div class="metric"><b>38</b><span>节点位置<br>七条流程合计</span></div>
+              <div class="metric"><b>70</b><span>业务步骤<br>不含节点进入钩子</span></div>
             </div>
             <p class="hero-note">
               另外还有 3 个可独立查询的能力单元、2 类生命周期钩子，以及按需装配的
@@ -883,7 +883,7 @@
           <div class="component-map-scroll">
             <svg class="cm-graph" viewBox="0 0 1120 650" role="img" aria-labelledby="cm-title cm-desc">
               <title id="cm-title">workflow-run 全局组件关系图</title>
-              <desc id="cm-desc">用户或宿主通过 Skill 启动核心运行器；运行器选择 feature、bug 或 devQ 流程，流程进入节点并调度步骤；步骤调用共享能力与外部系统，结果写回运行状态、证据与正式产物；用户的确认和交付决定会回到当前运行。</desc>
+              <desc id="cm-desc">用户或宿主通过 Skill 启动核心运行器；运行器按标识选择工作流，流程进入节点并调度步骤；步骤调用共享能力与外部系统，结果写回运行状态、证据与正式产物；用户的确认和交付决定会回到当前运行。</desc>
               <defs>
                 <marker id="cm-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L8 4L0 8Z" fill="#83ca9b"/></marker>
                 <marker id="cm-arrow-warm" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L8 4L0 8Z" fill="#e5a16d"/></marker>
@@ -1215,7 +1215,7 @@
                   <span class="chip"><b>4 NODES</b>devQ · Q1 → Q4</span>
                   <span class="chip muted">单活动节点 · 多出口 · 返工边 · $end</span>
                 </div>
-                <p class="layer-note">每次只推进一个活动节点；节点验收通过后评估普通出口，返工由步骤提交原因与证据后走 <code>rework</code> 边。</p>
+                <p class="layer-note">每次只推进一个活动节点；节点验收通过后评估普通出口，返工由节点核验证据后走 <code>rework</code> 边。</p>
               </div>
             </div>
             <div class="layer-link" aria-hidden="true"><div class="line"><em>节点验收 / 转移</em></div></div>
@@ -1298,7 +1298,7 @@
             </div>
             <div class="rail-card">
               <h3>扩展：项目装配</h3>
-              <p><code>workflow-run/assembly.mjs</code> 可增删流程、替换模块、重排步骤，或把查询能力挂到核心 / 流程 / 节点。</p>
+              <p>流程以完整节点为复用单位。步骤、权限和验收在节点定义中维护。仅一个位置需要不同的行为时，创建新节点 ID 并替换该位置。</p>
             </div>
           </aside>
           <figcaption id="atlas-caption" class="atlas-legend">
@@ -1347,7 +1347,7 @@
         <details class="detail-box">
           <summary>装配阶段与运行阶段各检查什么</summary>
           <div class="detail-body">
-            <p><strong>装配：</strong><code>core/workflows</code> 注册流程；流程用 <code>entry / nodes / transitions</code> 定义图；节点声明 <code>goal / inputs / outputs / steps / shared / accept</code>。节点位置用 <code>from</code> 接收输入、<code>expose</code> 导出结果。步骤依赖必须无环，转移端点必须存在，返工边必须带证据条件，重复兜底会被拒绝。</p>
+            <p><strong>装配：</strong><code>core/workflows</code> 注册流程；流程用 <code>entry / nodes / transitions</code> 定义图；节点声明 <code>goal / inputs / outputs / steps / shared / accept</code>。节点位置用 <code>from</code> 接收输入，节点定义用 <code>expose</code> 导出结果、用 <code>acceptRework</code> 核验返工证据。步骤依赖必须无环，转移端点必须存在，返工边必须带证据条件，重复兜底会被拒绝。</p>
             <p><strong>运行：</strong><code>runner</code> 解析输入，执行条件，调用模块并保存操作；<code>operations</code> 处理 <code>ok / failed / wait / rework / uncertain</code>。节点验收只读输出与上下文，不能修改结果。出口选择冲突、条件求值失败或没有可用出口时进入 <code>blocked</code>，保留候选边与原因。</p>
             <p><strong>恢复：</strong>等待中的同一 <code>requestId</code> 可安全重试；外部结果不明确时以 <code>operationId</code> 调 <code>reconcile</code>；修订号、短时写锁和原子替换保护 <code>state.json</code>。</p>
             <p class="note"><strong>注意：</strong>图节点发布的是本轮 <code>runs/&lt;runId&gt;/artifacts/&lt;visitId&gt;/</code> 下的文档副本；正式需求目录的版本、旧版归档和索引由 <code>artifact.mjs finalize</code> 统一收尾。两条路径共享内容模型，但写入边界不同。</p>
@@ -1359,12 +1359,12 @@
         <div class="section-head">
           <div>
             <p class="section-kicker">03 / WORKFLOW FAMILIES</p>
-            <h2 id="flows-title">三条流程，三种交付节奏</h2>
+            <h2 id="flows-title">三条开发流程的交付路径</h2>
           </div>
           <p class="aside">完整流程重证据与确认，<br>快速流程重范围与逐项验收。</p>
         </div>
         <p class="section-intro">
-          三条流程都复用同一个核心运行器，但入口、节点数量、启动依赖和交付物不同。
+          七条流程共用同一个运行器。这里展开功能开发、缺陷修复和快速开发。
           <strong>feature</strong> 覆盖需求澄清、方案、联调、实现、验证、审查与交付；
           <strong>bug</strong> 先把失败变成可重跑的证据，再定位、修复、复验；
           <strong>devQ</strong> 用任务单约束范围，用命令或人工观察逐项验收，不强制接入 DocNexus。
@@ -1374,13 +1374,13 @@
             <div class="flow-card-top"><h3>功能开发</h3><span class="flow-id">feature / F1–F8</span></div>
             <p>从需求来源到交付说明。F4A 识别跨系统接口影响，按用户选择生成联调方案。</p>
             <div class="mini-track"><span>F1</span><i>→</i><span>F2</span><i>→</i><span>F3</span><i>→</i><span>F4</span><i>→</i><span>F4A</span><i>→</i><span>F5</span><i>→</i><span>F6</span><i>→</i><span>F7</span><i>→</i><span>F8</span></div>
-            <div class="flow-meta"><span>9 节点</span><span>23 业务步骤</span><span>7 条返工/循环边</span><span>DocNexus 必需</span></div>
+            <div class="flow-meta"><span>9 节点</span><span>25 业务步骤</span><span>11 条返工/循环边</span><span>DocNexus 必需</span></div>
           </a>
           <a class="flow-card bug" href="#bug">
             <div class="flow-card-top"><h3>缺陷修复</h3><span class="flow-id">bug / B1–B5</span></div>
             <p>先观察失败，再定位根因。修复后用同一个复现用例复验，最后审查并选择交付或修复。</p>
             <div class="mini-track"><span>B1</span><i>→</i><span>B2</span><i>→</i><span>B3</span><i>→</i><span>B4</span><i>→</i><span>B5</span></div>
-            <div class="flow-meta"><span>5 节点</span><span>9 业务步骤</span><span>2 条返工边</span><span>DocNexus 必需</span></div>
+            <div class="flow-meta"><span>5 节点</span><span>11 业务步骤</span><span>2 条返工边</span><span>DocNexus 必需</span></div>
           </a>
           <a class="flow-card devq" href="#devq">
             <div class="flow-card-top"><h3>快速开发</h3><span class="flow-id">devQ / Q1–Q4</span></div>
@@ -1398,7 +1398,7 @@
             <h2 id="feature-title">功能开发 <code>/dev</code></h2>
             <p>把需求变成可交付的代码与文档。节点之间不是简单串联：F2 可以分批核对场景，F3 可因需求草案变化回到 F2，F4A 可因接口契约冲突回到 F4，F6 / F7 / F8 都可把证据不足的变更送回 F5。</p>
           </div>
-          <div class="flow-stats" aria-label="功能开发流程规模"><span><b>9</b> 节点</span><span><b>23</b> 步骤</span><span><b>7</b> 返工边</span><span><b>3</b> 项共享入口</span></div>
+          <div class="flow-stats" aria-label="功能开发流程规模"><span><b>9</b> 节点</span><span><b>25</b> 步骤</span><span><b>10</b> 返工边</span><span><b>3</b> 项共享入口</span></div>
         </div>
         <div class="flow-map" aria-label="功能开发主线">
           <a href="#node-f1"><b>F1</b><span>理解需求</span><small>draft + review</small></a>
@@ -1469,6 +1469,7 @@
             <ol class="step-list">
               <li><code>implement</code><span>执行代码修改<small>接收方案与可选联调方案，返回实际改动摘要；返工时看到原因与证据。</small></span></li>
               <li><code>snapshot</code><span>记录代码快照<small>绑定分支、基线、HEAD 与文件摘要，生成 change。</small></span></li>
+              <li><code>evidence</code><span>对比开工前改动，无变化时单独取得用户确认。</span></li>
             </ol>
             <footer class="node-foot"><b>OUTPUT</b><span>change 供 F6 验证、F7 审查、F8 交付共同使用；任何后续代码变化都会使其失效。</span><div class="tag-row"><span class="tag core">core.knowledge</span><span class="tag flow">workflow.reviewRules</span></div></footer>
           </article>
@@ -1478,6 +1479,7 @@
             <ol class="step-list">
               <li><code>regression</code><span>执行回归检查<small>命令或人工观察；结果必须与 change.digest 一致。</small></span></li>
               <li><code>verifyIntegration</code><span>逐项核对联调场景<small>仅在存在联调方案时执行；每项场景恰好一条结果。</small></span></li>
+              <li><code>verifyCriteria</code><span>逐项核对 F3 确认的验收条件与证据。</span></li>
             </ol>
             <footer class="node-foot"><b>ACCEPT</b><span>回归通过且版本匹配；有联调方案时，方案路径、digest 与代码版本均须对齐。失败/过期 → F5。</span><div class="tag-row"><span class="tag core">core.knowledge</span><span class="tag flow">workflow.reviewRules</span></div></footer>
           </article>
@@ -1515,6 +1517,7 @@
                 <tr><td><code>F4 → F4A</code></td><td>普通</td><td>方案确认并发布</td><td>评估接口影响。</td></tr>
                 <tr><td><code>F4A → F4</code></td><td>返工</td><td>发现方案契约冲突，且证据匹配当前 F4 digest</td><td>回到方案修订。</td></tr>
                 <tr><td><code>F4A → F5</code></td><td>普通</td><td>影响判断、用户选择和产物一致</td><td>进入实现。</td></tr>
+                <tr><td><code>F5 / F8 → F3 / F4</code></td><td>返工</td><td>已批准需求或实施方案的摘要变化</td><td>重新核对并确认相应文档。</td></tr>
                 <tr><td><code>F5 → F6</code></td><td>普通</td><td>实现完成并取得快照</td><td>验证本轮代码。</td></tr>
                 <tr><td><code>F6 → F5</code></td><td>返工</td><td>检查失败、代码过期或联调失败</td><td>重新实现并取得新快照。</td></tr>
                 <tr><td><code>F6 → F7</code></td><td>普通</td><td>回归与联调证据满足要求</td><td>独立审查。</td></tr>
@@ -1535,7 +1538,7 @@
             <h2 id="bug-title">缺陷修复 <code>/dev --bug</code></h2>
             <p>缺陷流程把“已修复”拆成四段可验证的事实：先记录复现用例并观察失败，再定位根因，修复后取得新快照，最后用原用例复验并通过审查。B4 的返工条件会核对复现用例编号，避免换一个用例冒充修复。</p>
           </div>
-          <div class="flow-stats" aria-label="缺陷修复流程规模"><span><b>5</b> 节点</span><span><b>9</b> 步骤</span><span><b>2</b> 返工边</span><span><b>4</b> 类证据</span></div>
+          <div class="flow-stats" aria-label="缺陷修复流程规模"><span><b>5</b> 节点</span><span><b>11</b> 步骤</span><span><b>2</b> 返工边</span><span><b>4</b> 类证据</span></div>
         </div>
         <div class="flow-map bug" aria-label="缺陷修复主线">
           <a href="#node-b1"><b>B1</b><span>复现失败</span><small>reproduction</small></a>
@@ -1551,6 +1554,7 @@
             <ol class="step-list">
               <li><code>case</code><span>记录复现用例<small>id、预期、实际、步骤；可声明人工观察方式。</small></span></li>
               <li><code>reproduce</code><span>执行复现<small>必须观察到 failed；期间代码变化会拒绝该证据。</small></span></li>
+              <li><code>identify</code><span>核对业务断言，排除测试入口和环境故障。</span></li>
             </ol>
             <footer class="node-foot"><b>ACCEPT</b><span><code>verification.result === "failed"</code>。通过 → B2。</span><div class="tag-row"><span class="tag core">core.knowledge</span></div></footer>
           </article>
@@ -1576,6 +1580,7 @@
             <header class="node-head"><span class="node-key">B4</span><div><h3>复验原用例</h3><p class="goal">执行检查并把结果绑定到本轮代码。</p></div></header>
             <ol class="step-list">
               <li><code>regression</code><span>用同一用例复验<small>消费新快照、原复现用例和初次失败证据，结果须通过且绑定复现 id。</small></span></li>
+              <li><code>assertion</code><span>确认原失败断言仍然存在且实际通过。</span></li>
             </ol>
             <footer class="node-foot"><b>ACCEPT</b><span>通过且快照匹配 → B5；同一用例再次失败或代码过期 → B3。</span><div class="tag-row"><span class="tag core">core.knowledge</span></div></footer>
           </article>
@@ -1896,9 +1901,9 @@
               <tr><td><code>node.glossary</code></td><td>共享</td><td>F1 全部步骤</td><td>understand 在输入带 term 时调用</td><td>本轮术语释义，供需求草案使用</td></tr>
               <tr><td><code>entryLog</code></td><td>核心钩子</td><td>所有节点</td><td><code>node.enter</code></td><td>记录节点进入；与步骤合并调度</td></tr>
               <tr><td><code>preflight</code></td><td>流程钩子</td><td>每次运行</td><td><code>run.start</code></td><td>feature / bug 检查 DocNexus 与分支；devQ 记录分支、HEAD 与已有改动</td></tr>
-              <tr><td><code>core.database</code></td><td>共享（示例）</td><td>所有流程</td><td>项目装配注册；B2 可加条件查询步骤</td><td>查询证据进入根因分析与验收</td></tr>
-              <tr><td><code>workflow.codeGraph</code></td><td>共享（示例）</td><td>feature</td><td>项目装配注册；F2 可加条件查询步骤</td><td>影响面 / 调用链证据进入场景核对</td></tr>
-              <tr><td><code>node.nacos</code></td><td>共享（示例）</td><td>B2</td><td>项目装配注册并按输入条件执行</td><td>脱敏配置快照进入 B2 验收</td></tr>
+              <tr><td><code>core.database</code></td><td>共享（示例）</td><td>所有流程</td><td>项目注册，B2 引用数据库查询节点</td><td>查询证据进入根因分析与验收</td></tr>
+              <tr><td><code>workflow.codeGraph</code></td><td>共享（示例）</td><td>feature</td><td>流程注册，F2 引用代码图谱查询节点</td><td>影响面 / 调用链证据进入场景核对</td></tr>
+              <tr><td><code>node.nacos</code></td><td>共享（示例）</td><td>B2</td><td>B2 引用的 Nacos 节点注册，按输入条件执行</td><td>脱敏配置快照进入 B2 验收</td></tr>
             </tbody>
           </table>
         </div>
@@ -2061,11 +2066,11 @@
           </article>
           <article class="scope-card node">
             <span class="scope-id">FLOWS / INTEGRATIONS</span>
-            <h3>workflow/flows/</h3>
+            <h3>workflow/workflows/</h3>
             <p>内置流程声明与可执行模块；<code>modules.mjs</code> 提供契约、宿主任务、文档发布、快照与验证。</p>
             <ul>
-              <li><code>index.mjs</code> 装配 feature / bug / builtins</li>
-              <li><code>devq.mjs</code> 快速开发流程</li>
+              <li><code>workflow/assembly.mjs</code> 注册七条内置流程</li>
+              <li><code>devQ/workflow.mjs</code> 快速开发流程</li>
               <li><code>integration-*</code> 联调方案与验证</li>
             </ul>
           </article>
@@ -2114,7 +2119,7 @@
           <p class="aside">按流程、节点、验收与出口展开。<br>用于核对实现，不替代运行协议。</p>
         </div>
         <p class="section-intro">
-          下表覆盖当前内置装配的 18 个节点位置和 40 个业务步骤。每个节点还会合并执行核心钩子
+          下表覆盖三条开发流程的 18 个节点位置和 44 个业务步骤。每个节点还会合并执行核心钩子
           <code>entryLog</code>（<code>node.enter</code>）；feature / bug 另有启动钩子 <code>preflight</code>，
           devQ 的启动钩子负责记录分支与开工基线。
         </p>
@@ -2122,21 +2127,21 @@
           <table class="appendix-table">
             <thead><tr><th>流程 / 节点</th><th>目标</th><th>步骤</th><th>验收与出口</th><th>共享能力</th></tr></thead>
             <tbody>
-              <tr><td><b>feature</b><br>入口 F1</td><td>功能开发：从需求到交付</td><td class="steps"><code>F1–F8</code></td><td>单活动节点；16 条转移；F8 → $end</td><td><code>core.knowledge</code><br><code>workflow.reviewRules</code></td></tr>
+              <tr><td><b>feature</b><br>入口 F1</td><td>功能开发：从需求到交付</td><td class="steps"><code>F1–F8</code></td><td>单活动节点；20 条转移；F8 → $end</td><td><code>core.knowledge</code><br><code>workflow.reviewRules</code></td></tr>
               <tr><td><b>F1</b><br>requirement-intake</td><td>列出需求要点、初版验收标准和待确认项</td><td class="steps"><code>wiki</code><code>understand</code><code>rules</code><code>review</code></td><td>标准非空且无阻塞项；→ F2</td><td><code>core.knowledge</code><br><code>workflow.reviewRules</code><br><code>node.glossary</code></td></tr>
               <tr><td><b>F2</b><br>business-scenarios</td><td>核对业务场景并记录调研依据</td><td class="steps"><code>investigate</code></td><td>本批有核对且剩余数减少；剩余 &gt; 0 自环，否则 → F3</td><td><code>core.knowledge</code><br><code>workflow.reviewRules</code></td></tr>
               <tr><td><b>F3</b><br>requirement</td><td>确定需求基线与验收标准</td><td class="steps"><code>write</code><code>confirm</code><code>publish</code></td><td>用户确认后发布；→ F4；草案被否 → F2</td><td><code>core.knowledge</code><br><code>workflow.reviewRules</code></td></tr>
               <tr><td><b>F4</b><br>plan</td><td>制定并确认实施与验证方案</td><td class="steps"><code>write</code><code>confirm</code><code>publish</code></td><td>用户确认后发布；→ F4A；被否 → F4</td><td><code>core.knowledge</code><br><code>workflow.reviewRules</code></td></tr>
               <tr><td><b>F4A</b><br>integration-plan</td><td>识别接口影响，按用户选择生成联调方案</td><td class="steps"><code>assessImpact</code><code>askGeneration</code><code>loadTemplate</code><code>draftPlan</code><code>savePlan</code></td><td>影响、选择、产物一致；→ F5；契约冲突 → F4</td><td><code>core.knowledge</code><br><code>workflow.reviewRules</code></td></tr>
-              <tr><td><b>F5</b><br>feature-change</td><td>完成本轮实现并取得代码快照</td><td class="steps"><code>implement</code><code>snapshot</code></td><td>取得 change；→ F6</td><td><code>core.knowledge</code><br><code>workflow.reviewRules</code></td></tr>
-              <tr><td><b>F6</b><br>feature-verification</td><td>执行检查并把结果绑定到本轮代码</td><td class="steps"><code>regression</code><code>verifyIntegration</code></td><td>版本匹配且联调齐全；→ F7；失败/过期 → F5</td><td><code>core.knowledge</code><br><code>workflow.reviewRules</code></td></tr>
+              <tr><td><b>F5</b><br>feature-change</td><td>完成本轮实现并取得代码快照</td><td class="steps"><code>implement</code><code>snapshot</code><code>evidence</code></td><td>取得 change；→ F6</td><td><code>core.knowledge</code><br><code>workflow.reviewRules</code></td></tr>
+              <tr><td><b>F6</b><br>feature-verification</td><td>执行检查并把结果绑定到本轮代码</td><td class="steps"><code>regression</code><code>verifyIntegration</code><code>verifyCriteria</code></td><td>版本匹配且联调齐全；→ F7；失败/过期 → F5</td><td><code>core.knowledge</code><br><code>workflow.reviewRules</code></td></tr>
               <tr><td><b>F7</b><br>code-review</td><td>取得本轮代码的独立审查结论</td><td class="steps"><code>review</code></td><td>审查证据保存；→ F8；快照变化 → F5</td><td><code>core.knowledge</code><br><code>workflow.reviewRules</code></td></tr>
               <tr><td><b>F8</b><br>feature-delivery</td><td>取得绑定当前版本的交付决定，生成交付说明</td><td class="steps"><code>choose</code><code>publish</code></td><td>deliver → $end；repair/过期 → F5</td><td><code>core.knowledge</code><br><code>workflow.reviewRules</code></td></tr>
               <tr><td><b>bug</b><br>入口 B1</td><td>缺陷修复：先复现，再定位、修复、复验</td><td class="steps"><code>B1–B5</code></td><td>单活动节点；7 条转移；B5 → $end</td><td><code>core.knowledge</code></td></tr>
-              <tr><td><b>B1</b><br>bug-reproduction</td><td>取得故障现象和可重跑的失败证据</td><td class="steps"><code>case</code><code>reproduce</code></td><td>必须观察到 failed；→ B2</td><td><code>core.knowledge</code></td></tr>
+              <tr><td><b>B1</b><br>bug-reproduction</td><td>取得故障现象和可重跑的失败证据</td><td class="steps"><code>case</code><code>reproduce</code><code>identify</code></td><td>必须观察到 failed；→ B2</td><td><code>core.knowledge</code></td></tr>
               <tr><td><b>B2</b><br>bug-cause</td><td>定位根因、影响范围及证据</td><td class="steps"><code>diagnose</code></td><td>根因、证据、范围齐备；→ B3</td><td><code>core.knowledge</code></td></tr>
               <tr><td><b>B3</b><br>bug-change</td><td>完成本轮实现并取得代码快照</td><td class="steps"><code>implement</code><code>snapshot</code></td><td>取得 change；→ B4</td><td><code>core.knowledge</code></td></tr>
-              <tr><td><b>B4</b><br>bug-verification</td><td>执行检查并把结果绑定到本轮代码</td><td class="steps"><code>regression</code></td><td>同一复现用例通过且版本匹配；→ B5；否则 → B3</td><td><code>core.knowledge</code></td></tr>
+              <tr><td><b>B4</b><br>bug-verification</td><td>执行检查并把结果绑定到本轮代码</td><td class="steps"><code>regression</code><code>assertion</code></td><td>同一复现用例通过且版本匹配；→ B5；否则 → B3</td><td><code>core.knowledge</code></td></tr>
               <tr><td><b>B5</b><br>bug-delivery</td><td>取得绑定当前版本的交付决定，生成交付说明</td><td class="steps"><code>review</code><code>choose</code><code>publish</code></td><td>deliver → $end；repair/过期 → B3</td><td><code>core.knowledge</code></td></tr>
               <tr><td><b>devQ</b><br>入口 Q1</td><td>快速开发：任务单 → 实现 → 逐项验收 → 交付</td><td class="steps"><code>Q1–Q4</code></td><td>单活动节点；8 条转移；Q4 → $end</td><td><code>core.knowledge</code></td></tr>
               <tr><td><b>Q1</b><br>quick-task</td><td>明确本次目标、范围和验收方法</td><td class="steps"><code>inspectContext</code><code>defineTask</code></td><td>任务单完整；→ Q2</td><td><code>core.knowledge</code></td></tr>
