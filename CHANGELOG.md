@@ -2,7 +2,7 @@
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)。
 
-## 未发布
+## [3.1.0] - 2026-12-14
 
 - [模板读取和代码快照试点](docs/workflow-v3-capability-inventory.md#首批试点)通过现有 V3 装配授权七个步骤。R1 可预览快照，正式审查重新采集。T4 和 L4 归档前重新读取模板。升级前已启动的相关运行须保留原装配续接。
 
