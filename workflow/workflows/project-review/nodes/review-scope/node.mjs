@@ -1,7 +1,6 @@
 import { incoming } from '../../../../core/api.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
-import { codeSnapshot } from '../../../../lib/code-snapshot.mjs';
 import { resolveProfileDir } from '../../../../lib/project.mjs';
 import { find } from '../../../../lib/requirement-read.mjs';
 import { reviewConfig, scope } from '../../../../lib/review-scope.mjs';
@@ -11,7 +10,7 @@ import { selection, basis } from '../../contracts.mjs';
 import { reviewNode } from '../../node-factory.mjs';
 
 const select = {
-  id: 'review.scope', version: 1, inputs: { task: T.text, branch: { contract: T.text, optional: true }, incoming }, outputs: { basis }, reply: selection, idempotent: true,
+  id: 'review.scope', version: 2, inputs: { task: T.text, branch: { contract: T.text, optional: true }, incoming }, outputs: { basis }, reply: selection, idempotent: true,
   run(ctx, { task, branch, incoming }) {
     if (!branch) return failed('请先切换到目标工作分支');
     const installed = path.resolve(resolveProfileDir(ctx.root).dir, '../project-review/skill.json');
@@ -23,11 +22,11 @@ const select = {
       task, branch, requirement: req.name, base: req.meta.base ?? null, exclude: reviewConfig(ctx.root).exclude, rework: incoming?.reason ?? null,
     }), checkpoint: { dir: req.dir } };
   },
-  resume(ctx, { task, branch }, { base, exclude, depth }, checkpoint) {
+  async resume(ctx, { task, branch }, { base, exclude, depth }, checkpoint) {
     const req = find(ctx.root, branch);
     if (req?.dir !== checkpoint.dir) return failed('请重新核对分支的需求绑定');
     const range = { base, exclude: [...new Set([...reviewConfig(ctx.root).exclude, ...exclude])] };
-    const snapshot = codeSnapshot(ctx.root, { branch, scope: range });
+    const { snapshot } = await ctx.call('core.codeSnapshot', { branch, ...range });
     const files = scope(ctx.root, range);
     if (!files.ok || files.summary.size === '过大') return failed(files.error ?? files.hint);
     const { next, ...reviewScope } = files;
@@ -35,4 +34,4 @@ const select = {
   },
 };
 
-export const selectNode = reviewNode('scope', '确定审查范围与深度', select, [], { branch: 'run.start.preflight.branch' });
+export const selectNode = reviewNode('scope', '确定审查范围与深度', select, ['core.codeSnapshot'], { branch: 'run.start.preflight.branch' });

@@ -11,7 +11,7 @@ export const inputs = { source: T.source, check: optional(T.command), base: opti
 export const fromNode = specs => Object.fromEntries(Object.keys(specs).map(key => [key, 'node.' + key]));
 
 export function implement(id, ports, prompt) {
-  return { id, version: 2, goal: '完成本轮实现并取得对应代码快照', inputs: ports, outputs: { change: T.change }, expose: { change: 'snapshot.change' }, steps: [
+  return { id, version: 3, goal: '完成本轮实现并取得对应代码快照', inputs: ports, outputs: { change: T.change }, expose: { change: 'snapshot.change' }, steps: [
     { ...step('implement', hostTask(id + '.implement', ports, 'summary', T.text, prompt), fromNode(ports)), guides: ['core.implementation'] },
     step('snapshot', recordChange, { summary: 'implement.summary', base: 'run.input.base', branch: 'run.start.preflight.branch' }),
   ], accept };

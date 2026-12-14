@@ -1,6 +1,6 @@
 import { incoming, contract, defineNode } from '../../../../core/api.mjs';
 import { changedPaths } from '../../../../shared/evidence.mjs';
-import { T, optional, accept, failed, ok, snapshot, wait } from '../../../../shared/modules.mjs';
+import { T, optional, accept, failed, ok, wait } from '../../../../shared/modules.mjs';
 
 import { scopeChanged, text, taskType, baselineType, scopeChange, step, baseline } from '../../shared.mjs';
 
@@ -11,10 +11,11 @@ const implement = {
   resume: (_ctx, { task }, reply) => text(reply) ? ok({ summary: reply }) : scopeChange(task, reply.scopeChange),
 };
 const recordChange = {
-  id: 'devq.record-change', version: 2, inputs: { task: taskType, summary: T.text, baseline: baselineType, base: optional(T.text), branch: T.text }, outputs: { change: T.change }, idempotent: true,
-  run(ctx, { task, summary, baseline, base, branch }) {
+  id: 'devq.record-change', version: 3, uses: ['core.codeSnapshot'], inputs: { task: taskType, summary: T.text, baseline: baselineType, base: optional(T.text), branch: T.text }, outputs: { change: T.change }, idempotent: true,
+  async run(ctx, { task, summary, baseline, ...scope }) {
     const paths = changedPaths(ctx.root, baseline);
-    const change = { ...snapshot(ctx, { base, branch }), summary, paths };
+    const { snapshot } = await ctx.call('core.codeSnapshot', scope);
+    const change = { ...snapshot, summary, paths };
     const outside = paths.filter(file => !task.scope.some(p => file === p || (p.endsWith('/') && file.startsWith(p))));
     if (outside.length) return scopeChange(task, '本轮改动超出约定范围：' + outside.join('、'), { change, outside });
     if (!paths.length) return failed('还没有相对开工基线的实际改动，请重试 implement。');
@@ -23,7 +24,7 @@ const recordChange = {
 };
 
 export const change = defineNode({
-  id: 'quick-change', version: 3, goal: '完成范围内的改动并记录快照', inputs: { task: taskType }, outputs: { change: T.change },
+  id: 'quick-change', version: 4, goal: '完成范围内的改动并记录快照', inputs: { task: taskType }, outputs: { change: T.change },
   expose: { change: 'recordChange.change' },
   acceptRework: scopeChanged,
   steps: [step('implement', implement, { task: 'node.task', incoming: 'run.incoming' }), step('recordChange', recordChange, { task: 'node.task', summary: 'implement.summary', baseline, base: 'run.input.base', branch: 'run.start.preflight.branch' })], accept,

@@ -1,5 +1,7 @@
 import { createRequire } from 'node:module';
 import { defineHook, defineStep, defineGuide } from './core/api.mjs';
+import templateRead from './capabilities/template-read/capability.mjs';
+import codeSnapshot from './capabilities/code-snapshot/capability.mjs';
 import queryKnowledge from './capabilities/knowledge/capability.mjs';
 import { ok } from './shared/modules.mjs';
 
@@ -18,7 +20,11 @@ function readWorkflow(id) {
 export const builtinCore = Object.freeze({
   protocol: 3, version: 3,
   guides: Object.freeze([defineGuide({ id: 'implementation', version: 1, source: 'builtin', file: 'implementation.md' })]),
-  shared: Object.freeze([Object.freeze({ id: 'knowledge', use: queryKnowledge })]),
+  shared: Object.freeze([
+    Object.freeze({ id: 'knowledge', use: queryKnowledge }),
+    Object.freeze({ id: 'templateRead', use: templateRead }),
+    Object.freeze({ id: 'codeSnapshot', use: codeSnapshot }),
+  ]),
   hooks: Object.freeze([
     defineHook({ id: 'entryLog', on: 'node.enter', order: 0,
       use: defineStep({ id: 'node.log-entry', version: 1, inputs: {}, outputs: {}, idempotent: true, run: () => ok({}) }) }),

@@ -21,7 +21,7 @@ test('四个流程只返回当前待办，同一项目可从另一个宿主安�
     ['feature', 'F1', 'understand', ['core.knowledge', 'node.glossary']],
     ['bug', 'B1', 'case', []],
     ['devQ', 'Q1', 'inspectContext', []],
-    ['project-review', 'R1', 'scope', []],
+    ['project-review', 'R1', 'scope', ['core.codeSnapshot']],
   ];
   const source = id => '验收任务 ' + id + '。';
   const states = new Map();

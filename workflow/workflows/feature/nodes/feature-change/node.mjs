@@ -39,7 +39,7 @@ const evidence = defineStep({
 });
 
 export const featureChange = defineNode({
-  id: 'feature-change', version: 3, goal: '落实已确认方案并核对相对开工基线的实际改动', inputs, outputs: evidence.outputs,
+  id: 'feature-change', version: 4, goal: '落实已确认方案并核对相对开工基线的实际改动', inputs, outputs: evidence.outputs,
   steps: [
     { ...step('implement', implement, fromNode(inputs)), guides: ['core.implementation'] },
     step('snapshot', recordChange, { summary: 'implement.summary', base: 'run.input.base', branch: 'run.start.preflight.branch' }),

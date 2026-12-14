@@ -86,6 +86,8 @@ npx @rowansenne/workflow-run@latest flow show --id "<运行ID>"
 
 [V3 核心接入规范](docs/protocol-v3.md) 已于 2026-12-13 正式冻结。使用 `npx @rowansenne/workflow-run validate` 校验接入。V3 要求可执行模块显式声明版本。升级前完成已有图运行，或保留原版本和装配用于续接。参见 [V3 接入规范](docs/protocol-v3.md) 和 [示例装配](examples/protocol-v3/workflow-run/assembly.mjs)。
 
+[全局共享能力开发指引](docs/global-shared-capabilities.md)介绍作用域选择、步骤授权和发布前复核，附可运行的项目示例。
+
 [四类模块接入示例](examples/extensions/workflow-run/assembly.mjs)涵盖新增流程、节点、步骤与项目自有能力。用 `flow definitions` 查看步骤绑定和授权。
 
 [节点是流程复用的最小业务单元](docs/protocol-v3.md#模块边界)。项目可在 `workflow-run/assembly.mjs` 中调整流程、替换完整节点和连接出口。步骤、授权和验收由节点定义维护。公共定义升级对全部引用生效，局部定制创建新节点 ID。查询步骤可以按输入条件执行，将结果作为当轮诊断或验收的依据。[Nacos 节点示例](examples/query-tools/assembly.mjs) · [数据库与代码图谱示例](examples/query-tools/investigation.mjs)

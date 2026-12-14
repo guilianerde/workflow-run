@@ -70,6 +70,7 @@ test('单独安装 /devQ，可在同一安装版运行内从失败测试返工�
   s = await reply(runner, s, task);
   fs.writeFileSync(path.join(root, 'message'), 'wrong');
   s = await reply(runner, s, '首次改动');
+  assert.equal(s.visits.find(v => v.key === 'Q2').steps.recordChange.children[0].name, 'core.codeSnapshot');
   assert.equal(node(s), 'Q3');
   assert.equal(s.pending.data.exitCode, 1);
   s = await reply(runner, s, { cause: 'implementation', reason: '文案断言失败' });

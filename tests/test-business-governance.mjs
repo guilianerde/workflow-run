@@ -45,6 +45,7 @@ test('已有工作区改动不能充当本次变更，无改动必须另行确�
   f.write('app.js', 'export const value = 2;');
   await toImplementation(f);
   await f.reply('值已经为 2');
+  assert.equal(f.current.steps.snapshot.children[0].name, 'core.codeSnapshot');
   assert.equal(f.current.key, 'F5');
   assert.equal(f.state.status, 'waiting_user');
   await f.reply({ confirmed: true, reason: '开工前已实现，核验即可' });
@@ -89,7 +90,14 @@ test('R4 的阻塞项必须逐项复核，R7 必须保留已确认发现和未�
   f.write('app.js', 'export const value = 2;');
   f.write('other.js', 'export const other = 2;');
   await f.start('project-review', { task: '审查本次改动' });
+  const preview = await f.runner.call({id:f.state.id, requestId:f.state.pending.id, name:'core.codeSnapshot',
+    inputs:{base:'main', exclude:['.docnexus/**','.gitignore','.ignore']}});
+  f.write('app.js', 'export const value = 3;');
   await f.reply({ base:'main', depth:'标准', exclude:['.docnexus/**','.gitignore','.ignore'] });
+  const recorded = f.state.visits[0].steps.scope.children[0];
+  assert.equal(recorded.name, 'core.codeSnapshot');
+  assert.deepEqual(recorded.outputs.snapshot, f.state.pending.data.basis.snapshot);
+  assert.notEqual(recorded.outputs.snapshot.digest, preview.outputs.snapshot.digest);
   const uncovered = f.state.pending.data.basis.scope.review.map(r => r.path).filter(p => p !== 'app.js');
   assert.ok(uncovered.includes('other.js'));
   await f.reply('依据', { reviewed:['app.js'], uncovered, summary:'值变更' }, { blockers:['值违反约定'], notes:[] }, '调用方依赖原值');
@@ -127,12 +135,17 @@ test('图运行 T2/L2 可取材，PRD 状态互斥，已用技术方案发生变
   await f.reply({summary:'已读',version:'8'});
   assert.equal(f.state.pending.data.prd.source,'42');
   assert.equal(query().dev,null);
-  await f.reply('事实',body);
+  await f.reply('事实');
+  assert.equal(f.current.steps.load.children[0].name, 'core.templateRead');
+  assert.deepEqual(f.current.steps.load.children[0].outputs.template, f.state.pending.data.template);
+  await f.reply(body);
   const tech = f.state.outputs.artifact.path;
   await f.start('release',base);
   assert.equal(query().tech.path,tech);
   assert.equal(f.state.pending.data.range.techSource.mode,'auto');
   await f.reply('取材');
+  assert.equal(f.current.steps.load.children[0].name, 'core.templateRead');
+  assert.equal(f.current.steps.load.children[0].inputs.skill, 'create-release-md-doc');
   f.write(tech, body.text + '变更');
   await f.reply(body);
   assert.equal(f.current.key,'L2', f.state.reason);
@@ -153,6 +166,7 @@ test('B4 删除原断言即使退出码为零也无法交付', async t => {
   await f.reply({ cause:'值不匹配', scope:'读取结果', evidence:'case.cjs' });
   f.write('case.cjs','');
   await f.reply('去掉断言');
+  assert.equal(f.state.visits.find(v => v.key === 'B3').steps.snapshot.children[0].name, 'core.codeSnapshot');
   assert.equal(f.current.key, 'B4');
   assert.equal(f.state.status, 'blocked');
   assert.match(f.state.reason,/原失败断言/);
@@ -197,4 +211,26 @@ test('R6 排除需要依据，待确认问题不能在正式报告中标成已�
   await f.reply({ text:'app.js:1 已复核\n'+evidence });
   assert.equal(f.state.status,'blocked');
   assert.match(f.state.reason,/复核状态/);
+});
+
+test('T4/L4 发布时重新读取模板，起草后模板变更不得复用原快照归档', async t => {
+  const f = await fixture(t, 'create-tech-md-doc,create-release-md-doc');
+  for (const [kind, prefix] of [['tech','T'], ['release','L']]) {
+    const dir = path.join(f.root, 'workflow-run/docnexus/library/templates/create-' + kind + '-md-doc');
+    fs.mkdirSync(dir, { recursive:true });
+    const file = path.join(dir, 'template.md');
+    const text = '# 文档\n## 背景 *\n';
+    fs.writeFileSync(file, text);
+    await f.start(kind, { branch:BRANCH, base:'main', ...(kind === 'release' && { tech:false }) });
+    await f.reply('已核对变更');
+    assert.equal(f.current.key, prefix + '3', f.state.reason);
+    assert.equal(f.state.pending.data.template.text, text);
+    assert.deepEqual(f.state.pending.capabilities, []);
+    fs.appendFileSync(file, '\n');
+    await f.reply({ text:'# 文档\n\n> **自动生成**\n> 对比分支：`' + BRANCH + '` ←→ `main`\n> diff 概览：本版\n> 模板来源：DocNexus\n\n## 背景\n\n变更字段。\n' });
+    assert.equal(f.current.key, prefix + '2', f.state.reason);
+    assert.ok(!fs.existsSync(path.join(f.root, f.req.dir, kind + '-doc.md')));
+    await f.reply('按新版本取材');
+    assert.equal(f.state.pending.data.template.text, text + '\n');
+  }
 });

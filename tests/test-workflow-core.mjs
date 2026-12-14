@@ -702,7 +702,11 @@ test('安装后的独立审查按 R1–R7 续接，拒绝遗漏和过期证据�
     assert.equal(state.node, 'R1', state.reason);
     assert.equal(state.status, 'waiting_host', state.reason);
     assert.doesNotMatch(state.pending.prompt, /报告模板|复核发现/);
-    assert.deepEqual(state.pending.capabilities, []);
+    assert.deepEqual(state.pending.capabilities.map(c => c.name), ['core.codeSnapshot']);
+    const preview = flow(['call', '--id', id, '--request', state.pending.id, '--name', 'core.codeSnapshot'],
+      { base: select.base, exclude: select.exclude });
+    assert.equal(preview.outputs.snapshot.branch, BRANCH);
+    assert.deepEqual(preview.outputs.snapshot.scope.exclude, select.exclude);
     reply(select);
     assert.equal(state.node, 'R2', state.reason);
     assert.equal(state.pending.data.basis.task, '审查当前工作分支');

@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { contract, defineGuide, defineNode, defineStep, defineWorkflow } from '../core/api.mjs';
 import { find } from '../lib/requirement-read.mjs';
 import { resolveProfileDir } from '../lib/project.mjs';
-import { hash } from '../lib/code-snapshot.mjs';
+import { readTemplate, template } from './template.mjs';
 import { parseBranch } from '../lib/artifact-model.mjs';
 import documentSources from '../capabilities/document-sources/capability.mjs';
 import { technicalSource } from '../integrations/document-sources.mjs';
@@ -19,7 +19,6 @@ const range = contract('document-range', r => text(r?.head) && text(r.baseCommit
 const prd = contract('document-prd', r => (text(r?.summary) && r.skipped === undefined ||
   text(r?.skipped) && r.summary === undefined) && (r.version === undefined || text(r.version)), 2);
 const techOption = contract('tech-option', item => item === false || text(item));
-const template = contract('document-template', r => T.artifact.validate(r) && text(r.text));
 const ref = contract('branch-ref', value => text(value) && !value.startsWith('-') && !/[\s~^:?*\[\\]/.test(value) && !value.includes('..'));
 
 function commit(root, name) {
@@ -32,21 +31,13 @@ function commit(root, name) {
   throw new Error('无法解析分支 ' + name);
 }
 
-async function loadTemplate(root, skill) {
-  const { resolveTemplate } = await import('../scripts/resolve.mjs');
-  const resolved = resolveTemplate(root, skill, 'template.md');
-  if (!resolved.ok) throw new Error(resolved.hint ?? resolved.message);
-  const body = fs.readFileSync(path.resolve(root, resolved.path), 'utf8');
-  return { path: resolved.path, source: resolved.source, text: body, digest: hash(body) };
-}
-
 function archive(ctx, { range, document, template, prd }, kind, skill) {
   const { branch, base, dir, head, baseCommit, techSource } = range;
   return archiveVersion(ctx, { kind, branch, dir, text: document.text,
     context: { head, baseCommit, prd, ...(techSource && { techSource }) },
     async check(pending) {
       if ((!techSource?.path || matchesVersion(ctx.root, techSource)) && commit(ctx.root, branch) === head &&
-        commit(ctx.root, base) === baseCommit && (await loadTemplate(ctx.root, skill)).digest === template.digest) return;
+        commit(ctx.root, base) === baseCommit && (await readTemplate(ctx.root, skill, 'template.md')).digest === template.digest) return;
       if (pending) return failed('收尾期间分支、模板或技术方案变化，请先核对原收尾 ' + pending.run_id);
       return { status: 'rework', reason: '分支、模板或技术方案已变化，重新核对本版依据', evidence: { head } };
     },
@@ -87,8 +78,8 @@ export function documentFlow(kind, prefix, skill) {
       return pending;
     },
   });
-  const load = defineStep({ id: kind + '.template', version: 1, inputs: {}, outputs: { template }, idempotent: true,
-    run: async ({ root }) => ok({ template: await loadTemplate(root, skill) }),
+  const load = defineStep({ id: kind + '.template', version: 2, uses: ['core.templateRead'], inputs: {}, outputs: { template }, idempotent: true,
+    run: async ctx => ok(await ctx.call('core.templateRead', { skill, id: 'template.md' })),
   });
   const draft = defineStep({
     ...hostTask(kind + '.draft', { range, prd, facts: T.text, template }, 'document', T.document,
@@ -103,7 +94,7 @@ export function documentFlow(kind, prefix, skill) {
       return lint.ok ? ok({ document }) : failed('文档自检失败：' + lint.errors.join('、'));
     },
   });
-  const publish = defineStep({ id: kind + '.publish', version: 2, writes: true, inputs: { range, document: T.document, template, prd },
+  const publish = defineStep({ id: kind + '.publish', version: 3, writes: true, inputs: { range, document: T.document, template, prd },
     outputs: { artifact: T.artifact }, idempotent: true, run: (ctx, data) => archive(ctx, data, kind, skill) });
   const fromNode = specs => Object.fromEntries(Object.keys(specs).map(key => [key, 'node.' + key]));
   const fromRun = Object.fromEntries(Object.keys(inputs).map(key => [key, 'run.input.' + key]));
@@ -112,7 +103,7 @@ export function documentFlow(kind, prefix, skill) {
     const { incoming, ...inputs } = use.inputs;
     const steps = [{ id, use, from: { ...fromNode(inputs), ...(incoming && { incoming: 'run.incoming' }) }, guides: guide ? ['workflow.' + guide] : [] }];
     const expose = Object.fromEntries(Object.keys(use.outputs).map(key => [key, id + '.' + key]));
-    return { key: prefix + i, from, use: defineNode({ id: kind + '-' + id, version: 3, goal, inputs, outputs: use.outputs, expose, steps, accept,
+    return { key: prefix + i, from, use: defineNode({ id: kind + '-' + id, version: id === 'publish' ? 4 : 3, goal, inputs, outputs: use.outputs, expose, steps, accept,
       ...(id === 'publish' && { acceptRework: ({ inputs, evidence }) => evidence.head === inputs.range.head }) }) };
   }
   const nodes = [
@@ -120,7 +111,7 @@ export function documentFlow(kind, prefix, skill) {
     position(1, '取得 PRD 或记录回退原因', { source: 'run.input.prd' }, source, 'source', 'prd'),
     position(2, '提取三点差异与交付依据', sources, facts, 'collect', 'collect'),
     { key: prefix + 3, from: { ...sources, facts: prefix + '2.facts' },
-      use: defineNode({ id: kind + '-compose', version: 3, goal: '按团队模板起草和自检', inputs: { range, prd, facts: T.text }, outputs: { document: T.document, template },
+      use: defineNode({ id: kind + '-compose', version: 4, goal: '按团队模板起草和自检', inputs: { range, prd, facts: T.text }, outputs: { document: T.document, template },
         expose: { document: 'draft.document', template: 'load.template' },
         steps: [{ id: 'load', use: load }, { id: 'draft', use: draft, guides: ['workflow.draft'],
           from: { incoming: 'run.incoming', range: 'node.range', prd: 'node.prd', facts: 'node.facts', template: 'load.template' } }], accept }) },

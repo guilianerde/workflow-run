@@ -70,11 +70,16 @@ export function publishDocument(kind) {
 }
 export function snapshot(ctx, source = {}) {
   const branch = source.branch ?? spawnSync('git', ['symbolic-ref', '--short', 'HEAD'], { cwd: ctx.root, encoding: 'utf8' }).stdout?.trim();
-  return codeSnapshot(ctx.root, { branch, scope: { base: source.base ?? 'HEAD' } });
+  const scope = { base: source.base ?? 'HEAD' };
+  if (source.exclude !== undefined) scope.exclude = source.exclude;
+  return codeSnapshot(ctx.root, { branch, scope });
 }
 export const recordChange = {
-  id: 'change.snapshot', version: 1, inputs: { summary: T.text, branch: optional(T.text), base: optional(T.text) }, outputs: { change: T.change }, idempotent: true,
-  run: (ctx, data) => ok({ change: { ...snapshot(ctx, data), summary: data.summary } }),
+  id: 'change.snapshot', version: 2, uses: ['core.codeSnapshot'], inputs: { summary: T.text, branch: optional(T.text), base: optional(T.text) }, outputs: { change: T.change }, idempotent: true,
+  async run(ctx, { summary, ...scope }) {
+    const { snapshot } = await ctx.call('core.codeSnapshot', scope);
+    return ok({ change: { ...snapshot, summary } });
+  },
 };
 export function staleChange(ctx, change, currentSnapshot) {
   const currentDigest = currentSnapshot?.digest ?? snapshot(ctx, change).digest;

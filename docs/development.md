@@ -160,6 +160,8 @@ workflow-run（安装器仓库）/
 
 ## 新增入口、能力或步骤指引
 
+开发跨流程能力时，先用[全局共享能力开发指引](global-shared-capabilities.md)判断复用层级，再核对授权、恢复和验收用例。
+
 新增、移除或改名内置节点、步骤或能力后运行 `npm run build:workflow-index`。生成的 `workflow/builtin-ids.json` 只记录保留 ID，按目标加载时据此检查冲突，完整校验会对照实际声明。项目扩展无需修改此文件。
 
 按 [V3 模块边界](protocol-v3.md#模块边界) 修改声明。流程只能挂载或替换完整节点。调整步骤顺序、节点内能力和验收条件时，修改节点源文件并提升版本。如只需局部变化，定义新 ID 的节点，复用可共用的步骤与能力。节点定义维护 `expose` 和 `acceptRework`。先用 `npm run test:protocol` 检查公开契约，再用 `npm test` 和 `npm run test:package` 复验完整装配与分发。

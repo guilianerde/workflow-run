@@ -1,9 +1,7 @@
 import { checklistType, coverageErrors, names, scenarioText, validChange } from '../../shared/integration-checklist.mjs';
 import { readVersion } from '../../../../shared/evidence.mjs';
-import fs from 'node:fs';
-import path from 'node:path';
 import { contract } from '../../../../core/api.mjs';
-import { canonicalJson, hash } from '../../../../lib/code-snapshot.mjs';
+import { canonicalJson } from '../../../../lib/code-snapshot.mjs';
 import { templateParts } from '../../../../lib/template-parts.mjs';
 import { T, failed, ok, optional, publishDocument, wait } from '../../../../shared/modules.mjs';
 
@@ -64,16 +62,14 @@ const askGeneration = {
 };
 
 const loadTemplate = {
-  id: 'integration.template', version: 1, inputs: { selection: selectionType }, outputs: { template: templateType }, idempotent: true,
-  async run({ root }) {
-    const { resolveTemplate } = await import('../../../../scripts/resolve.mjs');
-    const ref = resolveTemplate(root, 'dev', 'integration-plan-template.md');
-    if (!ref.ok) return failed(ref.hint ?? ref.message);
-    const body = fs.readFileSync(path.resolve(root, ref.path), 'utf8');
+  id: 'integration.template', version: 2, uses: ['core.templateRead'], inputs: { selection: selectionType }, outputs: { template: templateType }, idempotent: true,
+  async run(ctx) {
+    const { template } = await ctx.call('core.templateRead', { skill: 'dev', id: 'integration-plan-template.md' });
     const { checkFormat } = await import('../../../../scripts/template.mjs');
-    const { errors } = checkFormat(body);
-    if (errors.length) return failed(ref.path + '：' + errors.join('、'));
-    return ok({ template: { path: ref.path, digest: hash(body), text: body } });
+    const { errors } = checkFormat(template.text);
+    if (errors.length) return failed(template.path + '：' + errors.join('、'));
+    const { path, digest, text } = template;
+    return ok({ template: { path, digest, text } });
   },
 };
 
@@ -139,7 +135,7 @@ const savePlan = {
 const selected = ({ selection }) => selection.choice === 'generate';
 const selectedFrom = { plan: 'node.plan', selection: 'askGeneration.selection', template: 'loadTemplate.template' };
 export const integrationPlan = {
-  id: 'integration-plan', version: 3, goal: '识别接口影响，按用户选择为对接方生成联调方案', inputs: sourcePorts,
+  id: 'integration-plan', version: 4, goal: '识别接口影响，按用户选择为对接方生成联调方案', inputs: sourcePorts,
   outputs: { impact: impactType, ...savePlan.outputs },
   expose: { impact: 'assessImpact.impact', outcome: 'savePlan.outcome', artifact: 'savePlan.artifact' },
   acceptRework: ({ evidence, inputs }) => evidence.kind === 'contract-conflict' && evidence.plan?.digest === inputs.plan.digest && text(evidence.detail),

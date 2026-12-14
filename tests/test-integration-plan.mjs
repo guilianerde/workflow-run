@@ -78,6 +78,9 @@ test('安装版 /dev 的 F4A 在原轮恢复，使用 DocNexus 团队模板并�
   assert.match(s.pending.data.template.rules, /已确认的实施方案/);
   assert.match(s.pending.data.template.content, /旧版兼容策略/);
   assert.equal(s.pending.data.template.digest, hash(teamTemplate));
+  const load = current(s).steps.loadTemplate;
+  assert.equal(load.children[0].name, 'core.templateRead');
+  assert.deepEqual(load.outputs.template, { path: templatePath, text: teamTemplate, digest: hash(teamTemplate) });
   assert.equal(flow(['reply', '--id', s.id, '--request', decisionId, '--input', '-'], selection).pending.id, s.pending.id);
 
   const scenario = { audience: '前端', action: '打开退款订单', expected: '显示退款中' };
@@ -155,6 +158,7 @@ test('F4A 收取澄清，契约冲突携证据回 F4，新版重新询问后可�
   const done = s.visits.at(-2);
   assert.equal(done.outputs.outcome, 'declined');
   assert.equal(done.steps.loadTemplate.status, 'skipped');
+  assert.equal(done.steps.loadTemplate.children?.length ?? 0, 0);
   assert.equal(done.outputs.artifact, undefined);
   assert.equal(s.pending.data.integrationPlan, undefined);
   assert.equal(fs.existsSync(path.join(root, 'workflow-run/runs', s.id, 'artifacts', visit)), false);

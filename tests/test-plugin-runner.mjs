@@ -306,9 +306,10 @@ test('挂载校验、独立步骤排序、三层作用域与条件出口', async
   const unavailable = build(); unavailable.workflows[0].nodes[0].use.steps[0].uses = ['workflow.x'];
   assert.throws(() => compileAssembly(unavailable), /workflow.x/);
   const def = createRunner({ root: rootFor(t), core: builtins }).definitions();
-  assert.deepEqual(def[0].nodes[0].shared, ['core.knowledge','workflow.reviewRules','node.glossary']);
-  assert.deepEqual(def[0].nodes[1].shared, ['core.knowledge','workflow.reviewRules']);
-  assert.deepEqual(def[1].nodes[0].shared, ['core.knowledge']);
+  const global = ['core.knowledge','core.templateRead','core.codeSnapshot'];
+  assert.deepEqual(def[0].nodes[0].shared, [...global,'workflow.reviewRules','node.glossary']);
+  assert.deepEqual(def[0].nodes[1].shared, [...global,'workflow.reviewRules']);
+  assert.deepEqual(def[1].nodes[0].shared, global);
   const e = flag => ({ id: flag, from:'N', to:'N', when: c => c[flag] });
   const edges = [e('a'),e('b')];
   assert.throws(() => selectTransition(edges,'N',{a:true,b:true}), /冲突/);
