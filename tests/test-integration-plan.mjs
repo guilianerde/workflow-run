@@ -117,7 +117,7 @@ test('安装版 /dev 的 F4A 在原轮恢复，使用 DocNexus 团队模板并�
   assert.equal(edit.current, templatePath);
   fs.appendFileSync(path.join(root, edit.draft), '\n## 灰度安排 *\n');
   const preview = template('check', 'integration');
-  assert.equal(preview.impact.affected[0].path, artifact.path);
+  assert.equal(preview.impact.affected[0].path, artifact.path.split(path.sep).join('/'));
   assert.ok(preview.impact.affected[0].new_errors.some(e => e.includes('灰度安排')));
 
   fs.writeFileSync(path.join(root, 'orders.cjs'), 'exports.status = "REFUNDING";\n');

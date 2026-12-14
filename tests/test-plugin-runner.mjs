@@ -225,7 +225,7 @@ test('Windows 检查可直接使用 npm 和批处理入口，保留参数边界'
   assert.match(result.outputs.verification.stdout, /^\d+\.\d+\.\d+/);
 
   await assert.rejects(verify.run({ root }, { change, check: ['report-args', 'first\nsecond'] }),
-    /无法启动检查命令 .*EINVAL.*已解析到 .*report-args\.cmd/);
+    /无法启动检查命令 .*EINVAL.*已解析到 .*report-args\.[cC][mM][dD]"/);
 });
 
 test('同一个内置审查节点在不同流程中按装配返回不同位置', async t => {
