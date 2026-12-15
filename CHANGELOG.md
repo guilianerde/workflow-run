@@ -2,6 +2,12 @@
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)。
 
+## [3.2.0] - 2026-12-15
+
+- 新增[项目代码风格检查](docs/project-standards.md)。项目通过 `withCodeStyle` 显式启用已确认的规则。feature、devQ、bug 在回归前检查，违规时返回实施步骤。project-review 仅检查选定文件并将结果交给审查者复核。[示例装配](examples/code-style/workflow-run/assembly.mjs)
+- 新增[需求绑定、Wiki 正文和页面元信息查询](docs/workflow-v3-capability-inventory.md)。审查、技术方案和上线方案要求唯一需求归属，绑定歧义或元数据损坏时停止。Wiki 拒绝站点不一致和页面编号冲突的链接，正文与元信息分别授权。
+- V3 核心接入规范保持冻结。升级前请完成进行中的流程，或保留原版本、原装配和规范用于续接。Wiki REST 请配置最终站点地址，MCP 目标回执链接须含页面编号。
+
 ## [3.1.0] - 2026-12-14
 
 - [模板读取和代码快照试点](docs/workflow-v3-capability-inventory.md#首批试点)通过现有 V3 装配授权七个步骤。R1 可预览快照，正式审查重新采集。T4 和 L4 归档前重新读取模板。升级前已启动的相关运行须保留原装配续接。
