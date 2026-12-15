@@ -1,6 +1,22 @@
 # 七条内置流程的共享能力盘点
 
-2026-12-14 · 盘点基线 `3c8c8b4` · 下方保留试点前统计和选型依据。
+## 当前装配与第二批只读能力
+
+2026-12-15 按 `compileAssembly(builtins)` 的业务步骤和授权清单统计，7 条流程、38 个节点位置、73 个业务步骤。17 个步骤共获得 20 处授权，包含全局、流程和节点三级。全局共享能力共 6 项。下方保留首批试点与最初盘点（`3c8c8b4`）的历史数据。
+
+| 新增挂载 | 唯一授权位置 | 输入和结果 |
+| --- | --- | --- |
+| [core.requirementLookup](../workflow/capabilities/requirement-lookup/capability.mjs) | R1.lookup、T0.prepare、L0.prepare | 接收 `branch`，返回 `binding`。唯一匹配时仅包含状态、分支、需求名、相对目录和基线。 |
+| [core.wikiPageRead](../workflow/capabilities/wiki-page-read/capability.mjs) | F1.wiki | 按数字字符串 `pageId` 读取项目配置站点的正文、ID、标题、链接和版本。已有文字需求时跳过。 |
+| [core.wikiPageInfo](../workflow/capabilities/wiki-page-info/capability.mjs) | W0.inspect | 同样按 `pageId` 查询，仅请求元信息，返回 ID、标题、链接和版本。 |
+
+三项能力均只授权自动步骤，未独立发布。R1.scope 仍仅允许预览代码快照。F1.wikiHost 在缺少 REST 连接时接收宿主原文，W0.identify 在 MCP 通道只接收四个元信息字段。这两个待办都没有共享查询权限。上传、确认、归档和关联运行仍由原业务流程控制。F5 和 Q2 继续共用[开工基线与路径差异函数](../workflow/shared/evidence.mjs)，宿主不能自行替换比较基线。
+
+### 处理异常与升级
+
+- [需求归属](../workflow/lib/requirement-read.mjs)只检查当前项目。`matched` 表示唯一匹配，`unbound` 表示未绑定，`ambiguous` 表示同分支绑定多个需求。配置不可用、项目内存在无法确认分支的元数据（含缺失、损坏或分支列表无效）或命中记录的名称、基线格式无效时返回 `invalid`。后三种状态均阻止继续。先核对项目配置和各需求目录的 `meta.json`，再重试查询步骤。R1 回复及 R7、T4、L4 归档前从磁盘重新核对。原有管理命令的 `find()` 行为保留。
+- [Wiki 身份检查](../workflow/shared/wiki-page.mjs)接受数字页面 ID 或含编号的完整 HTTP(S) 链接。配置站点后，链接须与站点同源且位于配置路径内。路径与查询参数中的页面编号须一致。REST 不跟随重定向，请配置最终站点地址。MCP 目标回执链接须含页面编号。沿用 Markdown 发布记录时也检查其中的站点与编号。需要改目标时显式提供新目标并重新确认。
+- 升级前已启动的 feature、project-review、tech、release、wiki 运行应保留原装配续接，或在新装配重新启动。项目扩展请保留内置挂载。新增授权、损坏绑定、跨站链接、回执和宿主隔离可用 `node --test tests/test-shared-reads.mjs tests/test-upload.mjs` 复验。
 
 ## 首批试点
 

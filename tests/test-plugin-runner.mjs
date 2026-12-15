@@ -63,7 +63,7 @@ test('默认 feature 实际从 F1 到 F8，读取 Wiki、合并依赖、正常�
   s = await send(runner, s, draft);
   assert.deepEqual(s.pending.data.draft, draft);
   assert.ok(s.pending.data.rules.version);
-  assert.deepEqual(Object.keys(current(s).steps), ['entryLog','wiki','understand','rules','review']);
+  assert.deepEqual(Object.keys(current(s).steps), ['entryLog','wiki','wikiHost','understand','rules','review']);
   const repeated = await runner.reply({ id: s.id, requestId: first, reply: draft });
   assert.equal(repeated.pending.id, s.pending.id);
   await assert.rejects(runner.reply({ id: s.id, requestId: first, reply: { ...draft, criteria: [] } }));
@@ -306,7 +306,7 @@ test('挂载校验、独立步骤排序、三层作用域与条件出口', async
   const unavailable = build(); unavailable.workflows[0].nodes[0].use.steps[0].uses = ['workflow.x'];
   assert.throws(() => compileAssembly(unavailable), /workflow.x/);
   const def = createRunner({ root: rootFor(t), core: builtins }).definitions();
-  const global = ['core.knowledge','core.templateRead','core.codeSnapshot'];
+  const global = ['core.knowledge','core.templateRead','core.codeSnapshot','core.requirementLookup','core.wikiPageInfo','core.wikiPageRead'];
   assert.deepEqual(def[0].nodes[0].shared, [...global,'workflow.reviewRules','node.glossary']);
   assert.deepEqual(def[0].nodes[1].shared, [...global,'workflow.reviewRules']);
   assert.deepEqual(def[1].nodes[0].shared, global);
@@ -400,7 +400,7 @@ test('真实 Wiki REST 适配器读取一次，项目调整规则加载顺序与
   assert.equal(s.status,'waiting_host',s.reason);
   assert.equal(s.pending.data.prd.text,'订单正文');
   assert.equal(s.pending.data.prd.version,'9');
-  assert.deepEqual(current(s).order.map(item=>item.step),['entryLog','rules','wiki','understand']);
+  assert.deepEqual(current(s).order.map(item=>item.step),['entryLog','rules','wiki','wikiHost','understand']);
   s = await send(runner, s, {points:[],criteria:['查单'],questions:[]});
   assert.equal(s.pending.data.rules.version, current(s).steps.rules.outputs.rules.version);
   assert.equal(requests.length,1);

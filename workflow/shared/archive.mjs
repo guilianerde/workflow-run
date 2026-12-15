@@ -1,13 +1,13 @@
 import { isDeepStrictEqual } from 'node:util';
 import { hash } from '../lib/code-snapshot.mjs';
-import { find } from '../lib/requirement-read.mjs';
+import { uniqueRequirement } from '../lib/requirement-read.mjs';
 import { failed, ok } from './modules.mjs';
 
 // 图运行管理业务进度。正式归档用同一轮次、草稿摘要和操作号恢复，不能接管其他运行。
 export async function archiveVersion({ root, runId, visitId }, {
   kind, branch, dir, text, check, scope, summary, context, prepare,
 }) {
-  const req = find(root, branch);
+  const { req } = uniqueRequirement(root, branch);
   if (req?.dir !== dir) return failed('需求绑定已变化，请核对原需求后重试');
   const visitKey = kind === 'review' ? 'reviewVisit' : 'visitId';
   const draftDigest = hash(text);

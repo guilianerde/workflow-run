@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { contract, defineGuide, defineNode, defineStep, defineWorkflow } from '../core/api.mjs';
-import { find } from '../lib/requirement-read.mjs';
+import { bindingProblem } from './requirement-binding.mjs';
 import { resolveProfileDir } from '../lib/project.mjs';
 import { readTemplate, template } from './template.mjs';
 import { parseBranch } from '../lib/artifact-model.mjs';
@@ -47,17 +47,19 @@ function archive(ctx, { range, document, template, prd }, kind, skill) {
 export function documentFlow(kind, prefix, skill) {
   const inputs = { branch: ref, base: ref, prd: optional(T.text), ...(kind === 'release' && { tech: optional(techOption) }) };
   const prepare = defineStep({
-    id: kind + '.prepare', version: 2, inputs, outputs: { range }, idempotent: true,
-    run({ root }, { branch, base, tech }) {
+    id: kind + '.prepare', version: 3, uses: ['core.requirementLookup'], inputs, outputs: { range }, idempotent: true,
+    async run(ctx, { branch, base, tech }) {
+      const { root } = ctx;
       const installed = path.resolve(resolveProfileDir(root).dir, '..', skill, 'skill.json');
       if (!fs.existsSync(installed)) return failed('请先安装 ' + skill);
-      const req = find(root, branch);
-      if (!req) return failed('请先核对目标开发分支并绑定需求 ' + branch);
+      const { binding } = await ctx.call('core.requirementLookup', { branch });
+      const problem = bindingProblem(binding, branch);
+      if (problem) return problem;
       const head = commit(root, branch);
       const baseCommit = commit(root, base);
       const stat = execFileSync('git', ['diff', '--shortstat', baseCommit + '...' + head, '--'], { cwd: root, encoding: 'utf8' }).trim();
-      const techSource = kind === 'release' ? technicalSource(root, req, branch, tech) : null;
-      return ok({ range: { branch, base, head, baseCommit, stat, dir: req.dir,
+      const techSource = kind === 'release' ? technicalSource(root, binding.dir, branch, tech) : null;
+      return ok({ range: { branch, base, head, baseCommit, stat, dir: binding.dir,
         ...(techSource && { techSource }), ...(techSource?.path && { tech: techSource.path }) } });
     },
   });
@@ -94,7 +96,7 @@ export function documentFlow(kind, prefix, skill) {
       return lint.ok ? ok({ document }) : failed('文档自检失败：' + lint.errors.join('、'));
     },
   });
-  const publish = defineStep({ id: kind + '.publish', version: 3, writes: true, inputs: { range, document: T.document, template, prd },
+  const publish = defineStep({ id: kind + '.publish', version: 4, writes: true, inputs: { range, document: T.document, template, prd },
     outputs: { artifact: T.artifact }, idempotent: true, run: (ctx, data) => archive(ctx, data, kind, skill) });
   const fromNode = specs => Object.fromEntries(Object.keys(specs).map(key => [key, 'node.' + key]));
   const fromRun = Object.fromEntries(Object.keys(inputs).map(key => [key, 'run.input.' + key]));
@@ -103,7 +105,7 @@ export function documentFlow(kind, prefix, skill) {
     const { incoming, ...inputs } = use.inputs;
     const steps = [{ id, use, from: { ...fromNode(inputs), ...(incoming && { incoming: 'run.incoming' }) }, guides: guide ? ['workflow.' + guide] : [] }];
     const expose = Object.fromEntries(Object.keys(use.outputs).map(key => [key, id + '.' + key]));
-    return { key: prefix + i, from, use: defineNode({ id: kind + '-' + id, version: id === 'publish' ? 4 : 3, goal, inputs, outputs: use.outputs, expose, steps, accept,
+    return { key: prefix + i, from, use: defineNode({ id: kind + '-' + id, version: id === 'publish' ? 5 : id === 'prepare' ? 4 : 3, goal, inputs, outputs: use.outputs, expose, steps, accept,
       ...(id === 'publish' && { acceptRework: ({ inputs, evidence }) => evidence.head === inputs.range.head }) }) };
   }
   const nodes = [

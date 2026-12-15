@@ -66,3 +66,18 @@ export function find(root, branch, L = layout(root)) {
   return requirements(root, L).filter((r) => r.branches.includes(branch))
     .sort((a, b) => String(b.updated).localeCompare(String(a.updated)))[0] ?? null;
 }
+
+// 需要确定唯一归属的业务流程不能按更新时间代选。损坏的记录可能隐藏另一条匹配。
+export function uniqueRequirement(root, branch) {
+  const L = layout(root);
+  if (!L.ok) return { status: 'invalid' };
+  const rows = readRequirementDirectories(root, L);
+  const text = value => typeof value === 'string' && !!value.trim();
+  if (rows.some(r => !r.valid || !Array.isArray(r.meta.branches) || !r.branches.every(text))) return { status: 'invalid' };
+  const matches = rows.filter(r => r.branches.includes(branch));
+  if (!matches.length) return { status: 'unbound' };
+  if (matches.length > 1) return { status: 'ambiguous' };
+  const [req] = matches;
+  if (!text(req.name) || (req.meta.base != null && !text(req.meta.base))) return { status: 'invalid' };
+  return { status: 'matched', req };
+}

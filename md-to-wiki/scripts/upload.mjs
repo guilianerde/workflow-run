@@ -24,6 +24,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { pageMatches, resolvePageId, wikiSite } from '../../workflow/shared/wiki-page.mjs';
 import { checkWellFormed } from './md-to-wiki.mjs';
 
 const SKILL_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -48,11 +49,9 @@ export function writeTarget(md, { pageId, version, url, at = new Date().toISOStr
 
 const recordFile = (file, info) => fs.writeFileSync(file, writeTarget(fs.readFileSync(file, 'utf8'), info));
 
-export function parsePageId(s) {
-  if (/^\d+$/.test(String(s))) return String(s);
-  const m = String(s).match(/[?&]pageId=(\d+)/) || String(s).match(/\/pages\/(\d+)(?:\/|$)/);
-  if (!m) throw new UsageError(`无法从「${s}」解析 pageId：请提供纯数字 pageId 或含 pageId= 的链接`);
-  return m[1];
+export function parsePageId(value, site) {
+  try { return resolvePageId(value, site); }
+  catch (error) { throw new UsageError(error.message); }
 }
 
 export function loadWikiConfig(dir = SKILL_DIR) {
@@ -63,7 +62,7 @@ export function loadWikiConfig(dir = SKILL_DIR) {
     throw new UsageError('wiki 连接未配置：重跑 workflow-run 补配，或填写 wiki-config.json（enabled: true，并填 base_url / api_token）。');
   }
   if (!cfg.wiki.api_token) throw new UsageError('wiki-config.json 中 api_token 为空，无法使用 REST 通道');
-  return cfg.wiki;
+  return { ...cfg.wiki, base_url: wikiSite(cfg.wiki.base_url) };
 }
 
 function authHeader(w) {
@@ -77,7 +76,7 @@ async function request(w, method, p, body) {
   let res;
   try {
     res = await fetch(url, {
-      method,
+      method, redirect: 'error',
       headers: { Authorization: authHeader(w), Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}) },
       body: body ? JSON.stringify(body) : undefined,
     });
@@ -92,10 +91,10 @@ async function request(w, method, p, body) {
   try { return JSON.parse(text); } catch { return {}; }
 }
 
-function pageInfo(w, page) {
+function pageInfo(w, pageId, page) {
   const base = w.base_url.replace(/\/+$/, '');
   const webui = page._links?.webui;
-  return {
+  const info = {
     id: page.id,
     title: page.title,
     version: page.version?.number,
@@ -103,10 +102,12 @@ function pageInfo(w, page) {
     space: page.space?.key ?? null,
     url: webui ? `${page._links?.base || base}${webui}` : `${base}/pages/viewpage.action?pageId=${page.id}`,
   };
+  if (!pageMatches(base, pageId, info, info.url)) throw new Error('Wiki 回执与目标页面不符');
+  return info;
 }
 
 export async function getInfo(w, pageId) {
-  return pageInfo(w, await request(w, 'GET', `/rest/api/content/${pageId}?expand=version,space`));
+  return pageInfo(w, pageId, await request(w, 'GET', `/rest/api/content/${pageId}?expand=version,space`));
 }
 
 // Confluence storage XHTML -> 可读纯文本：标题转 #、列表转 -、表格行转 | a | b |，其余标签去掉
@@ -130,7 +131,7 @@ export function storageToText(html) {
 export async function getPage(w, pageId, { text = false } = {}) {
   const page = await request(w, 'GET', `/rest/api/content/${pageId}?expand=body.storage,version,space`);
   const storage = page.body?.storage?.value ?? '';
-  return { ...pageInfo(w, page), ...(text ? { text: storageToText(storage) } : { storage }) };
+  return { ...pageInfo(w, pageId, page), ...(text ? { text: storageToText(storage) } : { storage }) };
 }
 
 export async function put(w, pageId, html, { expectVersion, title }) {
@@ -175,12 +176,12 @@ export async function main(argv) {
   const o = parseArgs(argv);
   if (o.cmd === 'info' && o.pos.length === 1) {
     const w = loadWikiConfig();
-    console.log(JSON.stringify(await getInfo(w, parsePageId(o.pos[0])), null, 2));
+    console.log(JSON.stringify(await getInfo(w, parsePageId(o.pos[0], w.base_url)), null, 2));
     return 0;
   }
   if (o.cmd === 'get' && o.pos.length === 1) {
     const w = loadWikiConfig();
-    console.log(JSON.stringify(await getPage(w, parsePageId(o.pos[0]), { text: o.text }), null, 2));
+    console.log(JSON.stringify(await getPage(w, parsePageId(o.pos[0], w.base_url), { text: o.text }), null, 2));
     return 0;
   }
   if (o.cmd === 'put' && o.pos.length === 2) {
@@ -189,7 +190,7 @@ export async function main(argv) {
     if (!fs.existsSync(htmlPath)) throw new UsageError(`文件不存在：${htmlPath}`);
     if (o.record && !fs.existsSync(o.record)) throw new UsageError(`文件不存在：${o.record}`);
     const w = loadWikiConfig();
-    const r = await put(w, parsePageId(page), fs.readFileSync(htmlPath, 'utf8'), o);
+    const r = await put(w, parsePageId(page, w.base_url), fs.readFileSync(htmlPath, 'utf8'), o);
     if (o.record) recordFile(o.record, { pageId: r.id, version: r.version, url: r.url });
     console.log(JSON.stringify(o.record ? { ...r, recorded_in: o.record } : r, null, 2));
     return 0;

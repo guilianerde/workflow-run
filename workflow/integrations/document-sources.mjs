@@ -53,9 +53,15 @@ function technicalCandidate(workspace, req, branch) {
   return workspace.artifacts.findLast(a => a.kind === 'tech' && path.posix.dirname(a.path) === req.dir && a.branch === branch);
 }
 
-export function technicalSource(root, req, branch, option) {
+export function technicalSource(root, dir, branch, option) {
   if (option === false) return { mode: 'skipped' };
-  const candidate = option ? null : technicalCandidate(loadWorkspace(root), req, branch);
+  let candidate;
+  if (!option) {
+    const workspace = loadWorkspace(root);
+    const req = workspace.requirements.find(item => item.dir === dir);
+    if (!req?.branches.includes(branch)) throw new Error('需求与本轮分支关联已变化');
+    candidate = technicalCandidate(workspace, req, branch);
+  }
   const file = option || candidate?.path;
   if (!file) return { mode: 'missing' };
   const body = readArchive(path.resolve(root, file));

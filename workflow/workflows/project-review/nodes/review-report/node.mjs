@@ -42,11 +42,11 @@ const draft = {
   },
 };
 const publish = {
-  id: 'review.publish', version: 2, writes: true, inputs: { basis, comparison, findings, document: T.document },
+  id: 'review.publish', version: 3, writes: true, inputs: { basis, comparison, findings, document: T.document },
   outputs: { report: T.artifact }, idempotent: true, run: archive,
 };
 
-export const reportNode = defineNode({ id: 'review-report', version: 3, goal: '发布正式审查报告', inputs: draft.inputs, outputs: publish.outputs, accept,
+export const reportNode = defineNode({ id: 'review-report', version: 4, goal: '发布正式审查报告', inputs: draft.inputs, outputs: publish.outputs, accept,
   expose: { report: 'publish.report' },
   acceptRework: ({ inputs, evidence }) => evidence.stale === inputs.basis.snapshot.digest,
   steps: [

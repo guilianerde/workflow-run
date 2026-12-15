@@ -37,6 +37,8 @@ function fakeConfluence() {
 function setup(cfg) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'upload-'));
   fs.mkdirSync(path.join(dir, 'md-to-wiki', 'scripts'), { recursive: true });
+  fs.mkdirSync(path.join(dir, 'workflow/shared'), { recursive: true });
+  fs.copyFileSync(path.resolve(SCRIPTS, '../../workflow/shared/wiki-page.mjs'), path.join(dir, 'workflow/shared/wiki-page.mjs'));
   for (const f of ['upload.mjs', 'md-to-wiki.mjs']) fs.copyFileSync(path.join(SCRIPTS, f), path.join(dir, 'md-to-wiki', 'scripts', f));
   if (cfg) fs.writeFileSync(path.join(dir, 'md-to-wiki', 'wiki-config.json'), JSON.stringify(cfg));
   const run = (...args) => new Promise((resolve) => {
@@ -52,6 +54,8 @@ test('parsePageId', () => {
   assert.equal(parsePageId('123'), '123');
   assert.equal(parsePageId('https://w/pages/viewpage.action?pageId=456&x=1'), '456');
   assert.equal(parsePageId('https://w/wiki/spaces/DEV/pages/789/Title'), '789');
+  assert.throws(() => parsePageId('https://w/pages/123?pageId=456'), /唯一页面/);
+  assert.throws(() => parsePageId('https://w/pages/123', 'https://other'), /站点/);
   assert.throws(() => parsePageId('https://w/display/DEV/Title'), /无法从/);
 });
 
@@ -202,6 +206,9 @@ test('Wiki 图运行绑定用户确认与版本，只上传一次，MCP 回执�
   assert.equal(state.puts, 0);
   const request = await start();
   assert.equal(request.pending.data.target.page.version, 8);
+  const [read] = request.visits[0].steps.inspect.children;
+  assert.equal(read.name, 'core.wikiPageInfo');
+  assert.deepEqual(Object.keys(read.outputs.page).sort(), ['id', 'title', 'url', 'version']);
   const published = await reply(request, { confirmed: true });
   assert.equal(published.status, 'completed', published.reason);
   assert.equal(published.outputs.receipt.version, 9);

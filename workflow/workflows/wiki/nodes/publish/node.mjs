@@ -26,21 +26,23 @@ function checkedReceipt(target, value) {
   return ok({ receipt: { id: String(value.id), version: value.version, title: value.title, url: value.url } });
 }
 const publish = defineStep({
-  id: 'wiki.publish', version: 2, writes: true, inputs: { ...confirm.inputs, approved: flag }, outputs: { receipt }, reply: readback,
+  id: 'wiki.publish', version: 3, writes: true, inputs: { ...confirm.inputs, approved: flag }, outputs: { receipt }, reply: readback,
   async run({ root }, { target, html }) {
     checkTarget(root, target);
     const content = fs.readFileSync(path.resolve(root, html.path), 'utf8');
     if (hash(content) !== html.digest) return failed('已确认的 XHTML 有变化，请重新转换并确认');
     if (target.channel === 'mcp') return wait('host', '按已确认的页面和版本发布 XHTML，再读回页面，提交 {id,title,url,version}。', { target, html });
     const wiki = await adapter();
-    const result = await wiki.put(wiki.loadWikiConfig(wikiDir(root)), target.pageId, content,
+    const config = wiki.loadWikiConfig(wikiDir(root));
+    if (config.base_url !== target.site) return failed('Wiki 站点已变化，请重新确认目标');
+    const result = await wiki.put(config, target.pageId, content,
       { expectVersion: target.page.version, title: target.title });
     return checkedReceipt(target, result);
   },
   resume: (_ctx, { target }, reply) => checkedReceipt(target, reply),
 });
 const record = defineStep({
-  id: 'wiki.record', version: 2, writes: true, inputs: { target, receipt: optional(receipt), approved: flag }, outputs: { receipt }, reply: readback, idempotent: true,
+  id: 'wiki.record', version: 3, writes: true, inputs: { target, receipt: optional(receipt), approved: flag }, outputs: { receipt }, reply: readback, idempotent: true,
   async run({ root, operationId }, { target, receipt, approved }) {
     if (!approved) return ok({ receipt: { declined: true } });
     if (!validReceipt(target, receipt)) return checkedReceipt(target, receipt);
@@ -61,7 +63,7 @@ const record = defineStep({
 });
 
 const publication = { target: 'node.target', html: 'node.html' };
-export const publishNode = defineNode({ id: 'publish', version: 3, goal: '确认后发布并核验版本', inputs: confirm.inputs, outputs: record.outputs, accept,
+export const publishNode = defineNode({ id: 'publish', version: 4, goal: '确认后发布并核验版本', inputs: confirm.inputs, outputs: record.outputs, accept,
   expose: { receipt: 'record.receipt' },
   steps: [
     { id: 'confirm', use: confirm, from: publication },

@@ -1,30 +1,40 @@
-import { incoming } from '../../../../core/api.mjs';
+import { defineNode, defineStep, incoming } from '../../../../core/api.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { resolveProfileDir } from '../../../../lib/project.mjs';
-import { find } from '../../../../lib/requirement-read.mjs';
+import { uniqueRequirement } from '../../../../lib/requirement-read.mjs';
 import { reviewConfig, scope } from '../../../../lib/review-scope.mjs';
-import { T, failed, ok, wait } from '../../../../shared/modules.mjs';
+import { T, accept, failed, ok, optional, wait } from '../../../../shared/modules.mjs';
 
 import { selection, basis } from '../../contracts.mjs';
-import { reviewNode } from '../../node-factory.mjs';
+import { bindingProblem, bindingType } from '../../../../shared/requirement-binding.mjs';
 
-const select = {
-  id: 'review.scope', version: 2, inputs: { task: T.text, branch: { contract: T.text, optional: true }, incoming }, outputs: { basis }, reply: selection, idempotent: true,
-  run(ctx, { task, branch, incoming }) {
+// 仅自动步骤可查询启动分支，宿主选择范围时不能换分支查询。
+const lookup = defineStep({
+  id: 'review.lookup', version: 1, inputs: { branch: optional(T.text) }, outputs: { binding: bindingType },
+  uses: ['core.requirementLookup'], idempotent: true,
+  async run(ctx, { branch }) {
     if (!branch) return failed('请先切换到目标工作分支');
     const installed = path.resolve(resolveProfileDir(ctx.root).dir, '../project-review/skill.json');
     if (!fs.existsSync(installed)) return failed('请先安装 project-review 后重试');
-    const req = find(ctx.root, branch);
-    if (!req) return failed('请先在目标工作分支确认并绑定需求，再重试范围选择');
-    return { ...wait('host', '核对目标工作分支与基线，范围含工作区。' +
-      '返回 base、额外排除的路径模式数组 exclude 和 depth（快审、标准或深审）。不明确时先询问用户。', {
-      task, branch, requirement: req.name, base: req.meta.base ?? null, exclude: reviewConfig(ctx.root).exclude, rework: incoming?.reason ?? null,
-    }), checkpoint: { dir: req.dir } };
+    const { binding } = await ctx.call('core.requirementLookup', { branch });
+    return bindingProblem(binding, branch) ?? ok({ binding });
   },
-  async resume(ctx, { task, branch }, { base, exclude, depth }, checkpoint) {
-    const req = find(ctx.root, branch);
-    if (req?.dir !== checkpoint.dir) return failed('请重新核对分支的需求绑定');
+});
+
+const select = defineStep({
+  id: 'review.scope', version: 3, inputs: { task: T.text, binding: bindingType, incoming },
+  outputs: { basis }, reply: selection, idempotent: true, uses: ['core.codeSnapshot'],
+  run(ctx, { task, binding, incoming }) {
+    return wait('host', '核对目标工作分支与基线，范围含工作区。' +
+      '返回 base、额外排除的路径模式数组 exclude 和 depth（快审、标准或深审）。不明确时先询问用户。', {
+      task, branch: binding.branch, requirement: binding.name, base: binding.base, exclude: reviewConfig(ctx.root).exclude, rework: incoming?.reason ?? null,
+    });
+  },
+  async resume(ctx, { task, binding }, { base, exclude, depth }) {
+    const { branch } = binding;
+    const { req } = uniqueRequirement(ctx.root, branch);
+    if (!req || req.dir !== binding.dir || req.name !== binding.name || (req.meta.base ?? null) !== binding.base) return failed('请重新核对分支的需求绑定');
     const range = { base, exclude: [...new Set([...reviewConfig(ctx.root).exclude, ...exclude])] };
     const { snapshot } = await ctx.call('core.codeSnapshot', { branch, ...range });
     const files = scope(ctx.root, range);
@@ -32,6 +42,13 @@ const select = {
     const { next, ...reviewScope } = files;
     return ok({ basis: { task, snapshot, scope: reviewScope, depth, dir: req.dir, requirement: req.name } });
   },
-};
+});
 
-export const selectNode = reviewNode('scope', '确定审查范围与深度', select, ['core.codeSnapshot'], { branch: 'run.start.preflight.branch' });
+export const selectNode = defineNode({
+  id: 'review-scope', version: 4, goal: '确定审查范围与深度', inputs: { task: T.text }, outputs: { basis }, accept,
+  expose: { basis: 'scope.basis' },
+  steps: [
+    { id: 'lookup', use: lookup, from: { branch: 'run.start.preflight.branch' } },
+    { id: 'scope', use: select, guides: ['workflow.scope'], from: { task: 'node.task', binding: 'lookup.binding', incoming: 'run.incoming' } },
+  ],
+});

@@ -1,5 +1,8 @@
 import { createRequire } from 'node:module';
 import { defineHook, defineStep, defineGuide } from './core/api.mjs';
+import wikiPageInfo from './capabilities/wiki-page-info/capability.mjs';
+import wikiPageRead from './capabilities/wiki-page-read/capability.mjs';
+import requirementLookup from './capabilities/requirement-lookup/capability.mjs';
 import templateRead from './capabilities/template-read/capability.mjs';
 import codeSnapshot from './capabilities/code-snapshot/capability.mjs';
 import queryKnowledge from './capabilities/knowledge/capability.mjs';
@@ -24,6 +27,9 @@ export const builtinCore = Object.freeze({
     Object.freeze({ id: 'knowledge', use: queryKnowledge }),
     Object.freeze({ id: 'templateRead', use: templateRead }),
     Object.freeze({ id: 'codeSnapshot', use: codeSnapshot }),
+    Object.freeze({ id: 'requirementLookup', use: requirementLookup }),
+    Object.freeze({ id: 'wikiPageInfo', use: wikiPageInfo }),
+    Object.freeze({ id: 'wikiPageRead', use: wikiPageRead }),
   ]),
   hooks: Object.freeze([
     defineHook({ id: 'entryLog', on: 'node.enter', order: 0,
