@@ -113,3 +113,48 @@ workflow-run standards run whitespace
 - 检查使用参数数组，执行时限 120 秒，输出缓冲上限 8 MiB。手动运行失败时返回末尾最多 4096 个字符的诊断，流程只记录失败摘要。只提交可信的只读检查。工具按当前用户权限执行，没有文件系统沙箱。命令参数可能出现在诊断信息中，禁止写入凭据。
 
 仓库内运行 `node --test tests/test-standards.mjs` 验证推断、锁定、防覆盖、范围、程序失败、举证和版本变更。用 `node bin/workflow-run.mjs validate --project-root examples/standards` 校验随包示例。
+
+## 5. 在开发与审查中启用代码风格检查
+
+需要自动检查并保留本轮证据时，用 [withCodeStyle 装配示例](../examples/code-style/workflow-run/assembly.mjs) 代替单独调用 `withStandards`。该入口已经注册已有指引和规则。仅使用 `withStandards` 的项目保持原行为。已有自定义装配时保留原有的其他扩展和独立发布清单。
+
+```js
+export default function assemble(core, _api, { withCodeStyle }) {
+  return withCodeStyle(core, {
+    workflows: ['feature', 'devQ', 'bug', 'project-review'],
+    rules: [{ id: 'trailing-space', scope: 'files', include: ['*.js', '*.mjs'], format: 'eslint' }],
+  });
+}
+```
+
+### 项目接入
+
+1. 在 `standards.json` 登记 `coding-style` 指引和要执行的检查规则。沿用现有 `kind: "check"`、`mandatory: false` 格式。参考[检查声明](../examples/code-style/workflow-run/rules/trailing-space.json)及[只读示例脚本](../examples/code-style/workflow-run/check-style.mjs)。示例脚本只检查行尾空白，无需安装 ESLint。
+2. 审阅脚本和 `standards preview` 的结果，按上文确认并锁定。只对已审阅的只读工具启用自动检查。按参数数组去重，禁止选取强制规则及其同命令副本。Agent 语义检查仍通过原有的 `rules` 和举证机制执行。
+3. 在项目装配中指定流程与检查清单。可以先只填 `['devQ']`。配置会替换所选流程中的完整节点，使用带 `-with-style` 后缀的新 ID。已有自定义替换时须由自定义节点显式接入，装配不会覆盖项目节点。旧运行请使用原装配和原版规范续接。
+4. 执行 `workflow-run standards check`、`workflow-run validate` 和 `workflow-run flow definitions`。确认指定的 `styleCheck` 步骤持有 `core.codeStyleCheck`。这三条命令均不运行风格检查脚本。能力不独立发布，宿主待办不获得命令执行权限。
+
+### 范围和流转
+
+| 流程 | 指引下发 | 自动检查 | 违规处理 |
+| --- | --- | --- | --- |
+| feature | F5.implement | F6.styleCheck 检查相对开工基线的本轮文件 | 回到 F5 修正，再回归和逐项验收 |
+| devQ | Q2.implement | Q3.styleCheck 使用 Q2 核对后的本轮路径 | 回到 Q2 修正，再按任务单验证 |
+| bug | B3.implement | B4.styleCheck 对比本轮快照的合并基点和工作区，包含未跟踪文件 | 回到 B3 修正，仍需用原失败断言复验 |
+| project-review | R2.understand | R3.styleCheck 只传 R1 的 `scope.review` 路径 | 精读和复核步骤取得报告，由审查者核实，不自动改代码 |
+
+`scope: "files"` 要求已确认的命令以单独的 `--` 参数结束。检查器将匹配 `include` 的项目相对路径作为独立参数追加，每项以 `./` 开头。缺省匹配全部适用文件。排除已删除文件，拒绝越界、软链接、目录及含通配符等无法安全传递的路径。不将原有未动文件算成本轮修改。bug 按 Git 差异检查，可能包含开工前的工作区修改。文件内的历史问题不会按改动行过滤。使用 `standards run` 时没有本轮文件清单，不能代替流程验收。
+
+`scope: "project"` 只按原参数执行项目自己的检查命令，实际覆盖面由该命令决定。禁止搭配 `include` 或用于 project-review。启用文件级工具前确认它遵守传入路径，避免写死全项目扫描参数。规则由装配固定，步骤只提交代码版本和范围。装配配置参与恢复校验，规范锁覆盖受管资源。脚本、依赖和项目装配仍需团队审查。框架拒绝常见写入参数，但**没有系统级沙箱**。检查前后对比快照不覆盖忽略的文件、外部服务等副作用，也不会自动回滚修改。
+
+### 阅读结果
+
+[能力实现](../workflow/capabilities/code-style-check/capability.mjs)返回 `report`，含代码摘要、规范版本与摘要、状态统计和逐条结果。开发验证通过后记录在 `verification.style`，审查时记录在 `comparison.style`。工具的原始输出不写入报告。
+
+- `format: "exit"` 为默认值。适用于约定退出码 0 表示通过、1 表示违规的检查器。工具退出码语义不同请由项目脚本先做转换。
+- `format: "eslint"` 要求标准输出为 ESLint 格式的 JSON 数组。文件模式要求逐项覆盖提交路径。每条规则最多记录 100 个问题，每条消息最多 400 个字符。工具输出可能包含代码片段，请确认诊断内容可入库。
+- `passed` 表示已执行并通过。`not_applicable` 表示没有适用文件，跳过该命令。两者均不替代回归和原有验收。
+- `failed` 表示违规。`error` 表示环境或结果格式异常，阻塞后核对工具并重试。启动异常、超时和其他异常退出码都属于后者。
+- `stale` 表示代码或规范已变化，当前证据不可用。检查工具是否意外写入，恢复原版后重试或用最新版本重新启动。已确认新规范后不能复用旧证据。
+
+从源码可执行 `node bin/workflow-run.mjs validate --project-root examples/code-style` 校验示例，执行 `node --test tests/test-code-style.mjs` 在临时 Git 项目中验证四条流程。

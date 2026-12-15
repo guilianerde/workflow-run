@@ -1,3 +1,4 @@
+import { guidedNode } from '../../../../shared/style-nodes.mjs';
 import { contract, defineNode, defineStep } from '../../../../core/api.mjs';
 import { T, failed, hostTask, ok, optional, recordChange, staleChange, wait } from '../../../../shared/modules.mjs';
 import { baselineType, changedDocument, changedPaths, matchesVersion, staleDocument } from '../../../../shared/evidence.mjs';
@@ -49,3 +50,5 @@ export const featureChange = defineNode({
   accept: ({ change }) => ({ pass: change.paths.length > 0 || T.text.validate(change.noChangeReason) }),
   acceptRework: changedDocument,
 });
+
+export const styled = guidedNode(featureChange, 'implement');

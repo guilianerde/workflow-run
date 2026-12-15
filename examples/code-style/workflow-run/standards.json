@@ -1,0 +1,4 @@
+{
+  "guides": ["coding-style"],
+  "rules": ["trailing-space"]
+}

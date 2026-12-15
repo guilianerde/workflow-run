@@ -13,6 +13,7 @@ export const builtinEntries = Object.freeze({
   feature: 'feature', bug: 'bug', devQ: 'devQ', 'project-review': 'projectReview',
   tech: 'tech', release: 'release', wiki: 'wiki',
 });
+export const styleVariant = id => load(`./workflows/${id}/workflow.mjs`).withStyle;
 function readWorkflow(id) {
   if (!Object.hasOwn(builtinEntries, id)) throw new Error('未知流程 ' + id + '，可用：' + Object.keys(builtinEntries).join(', '));
   const flow = load(`./workflows/${id}/workflow.mjs`)[builtinEntries[id]];

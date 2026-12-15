@@ -1,3 +1,4 @@
+import { styleVerification } from '../../../../shared/style-nodes.mjs';
 import { contract, defineNode } from '../../../../core/api.mjs';
 import { T, accept, failed, ok, staleChange, runCommandCheck, wait } from '../../../../shared/modules.mjs';
 
@@ -54,3 +55,5 @@ export const verify = defineNode({
   steps: [step('runChecks', runChecks), step('verifyCriteria', verifyCriteria, { ...fromNode(runChecks.inputs), verification: 'runChecks.verification' })],
   accept: ({ verification: v, coverage }, { inputs }) => ({ pass: v.result === 'passed' && v.changeDigest === inputs.change.digest && covered(inputs.task, coverage) }),
 });
+
+export const styled = styleVerification(verify, 'change');

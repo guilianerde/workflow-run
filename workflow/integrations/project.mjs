@@ -28,11 +28,12 @@ export function loadRunner(root, options = {}) {
 }
 
 // SDK 的文件入口和 CLI 使用相同的加载器。同步 SDK 直接使用调用方提供的声明。
-async function loadBuiltins(selected) {
+async function loadBuiltins(selected, variants) {
   const ids = selected ? [selected].filter(id => Object.hasOwn(builtinEntries, id)) : Object.keys(builtinEntries);
   const workflows = await Promise.all(ids.map(async id => {
     const file = fileURLToPath(new URL(`../workflows/${id}/workflow.mjs`, import.meta.url));
     const { module } = await importFile(file);
+    if (module.withStyle) variants.set(id, module.withStyle);
     const flow = module[builtinEntries[id]];
     if (flow?.id !== id) throw new Error(id + ' 目录与流程 ID 不一致');
     return flow;
@@ -51,11 +52,12 @@ export async function loadProject(root, { assembly, base, units: supplied, valid
   if (declaration && assemble === undefined && !Object.hasOwn(declaration, 'standalone')) {
     throw new Error('装配模块须默认导出核心定义、装配函数或具名导出 standalone');
   }
-  let core = await loadBuiltins(selected);
-  const initial = selected && assemble ? indexOf(core) : null;
+  const variants = new Map();
+  let core = await loadBuiltins(selected, variants);
+  const initial = selected && assemble ? indexOf(core, variants) : null;
   const registry = definitions();
   if (assemble !== undefined) {
-    const { api, integrations } = projectUnits(units, projectRoot, core, registry, selected);
+    const { api, integrations } = projectUnits(units, projectRoot, core, registry, selected, variants);
     const definition = typeof assemble === 'function' ? await assemble(core, api, integrations) : assemble;
     if (!definition?.workflows) throw new Error('装配模块须提供工作流定义');
     core = definition;

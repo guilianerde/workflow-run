@@ -1,13 +1,23 @@
 import fs from 'node:fs';
+import { styleVariant } from '../assembly.mjs';
+import { codeStyleId } from '../capabilities/code-style-check/capability.mjs';
 import { definitions } from '../core/registry/identity.mjs';
 
 export const indexFile = new URL('../builtin-ids.json', import.meta.url);
 
-export function indexOf(core) {
+export function indexOf(core, variants) {
   const registry = definitions();
   registry.check(core);
+  // 可选节点同样保留内置 ID，单流程加载时复用该入口的定义。
+  let hasStyle = false;
+  for (const flow of core.workflows) {
+    const variant = variants ? variants.get(flow.id) : styleVariant(flow.id);
+    if (!variant) continue;
+    hasStyle = true;
+    registry.check({ workflows: [variant(flow)] });
+  }
   const { nodes, steps, capabilities } = registry.catalog;
-  return { nodes: [...nodes.keys()].sort(), modules: [...new Set([...steps.keys(), ...capabilities.keys()])].sort() };
+  return { nodes: [...nodes.keys()].sort(), modules: [...new Set([...steps.keys(), ...capabilities.keys(), ...(hasStyle ? [codeStyleId] : [])])].sort() };
 }
 
 export function verifyIndex(core) {

@@ -1,3 +1,4 @@
+import { guidedNode } from '../../../../shared/style-nodes.mjs';
 import { incoming, contract, defineNode } from '../../../../core/api.mjs';
 import { changedPaths } from '../../../../shared/evidence.mjs';
 import { T, optional, accept, failed, ok, wait } from '../../../../shared/modules.mjs';
@@ -29,3 +30,5 @@ export const change = defineNode({
   acceptRework: scopeChanged,
   steps: [step('implement', implement, { task: 'node.task', incoming: 'run.incoming' }), step('recordChange', recordChange, { task: 'node.task', summary: 'implement.summary', baseline, base: 'run.input.base', branch: 'run.start.preflight.branch' })], accept,
 });
+
+export const styled = guidedNode(change, 'implement');

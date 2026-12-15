@@ -1,0 +1,5 @@
+{
+  "kind": "check",
+  "mandatory": false,
+  "command": ["node", "workflow-run/check-style.mjs", "--"]
+}

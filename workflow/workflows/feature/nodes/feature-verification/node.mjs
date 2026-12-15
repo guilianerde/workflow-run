@@ -1,3 +1,4 @@
+import { styleVerification } from '../../../../shared/style-nodes.mjs';
 import { T, optional, verification, staleChange, wait, ok } from '../../../../shared/modules.mjs';
 import { criteriaType, covered, coverageType } from '../../../../shared/evidence.mjs';
 import { step, verify } from '../../../../shared/development.mjs';
@@ -54,3 +55,5 @@ export const featureVerification = {
       reason: '需逐项记录本轮联调方案在本版代码上的验证结果' };
   },
 };
+
+export const styled = styleVerification(featureVerification, 'change');

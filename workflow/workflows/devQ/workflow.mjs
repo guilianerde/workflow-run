@@ -1,11 +1,12 @@
+import { styleFlow } from '../../shared/style-nodes.mjs';
 import { defineWorkflow, defineHook } from '../../core/api.mjs';
 import { captureBaseline } from '../../shared/evidence.mjs';
 import { T, ok, optional, snapshot } from '../../shared/modules.mjs';
 
 import { text, baselineType, scopeChanged, needsRepair } from './shared.mjs';
 import { task } from './nodes/quick-task/node.mjs';
-import { change } from './nodes/quick-change/node.mjs';
-import { verify } from './nodes/quick-verification/node.mjs';
+import { change, styled as styledChange } from './nodes/quick-change/node.mjs';
+import { verify, styled as styledVerification } from './nodes/quick-verification/node.mjs';
 import { deliver } from './nodes/quick-delivery/node.mjs';
 
 const preflight = {
@@ -36,3 +37,5 @@ export const devQ = defineWorkflow({
     { id: 'delivery-scope', from: 'Q4', to: 'Q1', on: 'rework', when: scopeChanged },
   ],
 });
+
+export const withStyle = flow => styleFlow(flow, devQ, { Q2: styledChange, Q3: styledVerification }, ['Q3', 'Q2']);

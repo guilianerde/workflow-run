@@ -71,9 +71,12 @@ export function readStandards(root, { preview = false } = {}) {
   return { version, digest: approved ? lock.digest : digest(version), approved, ...data };
 }
 
+export const executeStandard = (root, command, signal) =>
+  execCheck(command, { cwd: root, signal, timeout: 120000, maxBuffer: 8 * 1024 * 1024 });
+
 export async function runCheck(root, { command }, { diagnostics = false } = {}) {
   try {
-    await execCheck(command, { cwd: root, timeout: 120000, maxBuffer: 8 * 1024 * 1024 });
+    await executeStandard(root, command);
     return { pass: true };
   } catch (e) {
     const detail = Number.isInteger(e.code) ? '退出码 ' + e.code : e.signal ?? e.code ?? '无法启动';
@@ -84,8 +87,8 @@ export async function runCheck(root, { command }, { diagnostics = false } = {}) 
   }
 }
 
-export function withStandards(root, core, workflowId) {
-  const { version, guides, rules } = readStandards(root);
+export function withStandards(root, core, workflowId, standards = readStandards(root)) {
+  const { version, guides, rules } = standards;
   const steps = new Set(core.workflows.flatMap(flow => flow.nodes.flatMap(node =>
     node.use.steps.map(step => [flow.id, node.key, step.id].join('.')))));
   const projectRules = Object.entries(rules).map(([id, rule]) => {

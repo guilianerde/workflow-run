@@ -1,11 +1,12 @@
+import { styleFlow } from '../../shared/style-nodes.mjs';
 import { defineWorkflow, defineGuide } from '../../core/api.mjs';
 import { docnexusPreflight } from '../../shared/preflight.mjs';
 import { knowledgeFor } from '../../capabilities/knowledge/capability.mjs';
 import { T } from '../../shared/modules.mjs';
 
 import { selectNode } from './nodes/review-scope/node.mjs';
-import { understandNode } from './nodes/review-understand/node.mjs';
-import { compareNode } from './nodes/review-compare/node.mjs';
+import { understandNode, styled as styledUnderstand } from './nodes/review-understand/node.mjs';
+import { compareNode, styled as styledCompare } from './nodes/review-compare/node.mjs';
 import { checklistNode } from './nodes/review-review/node.mjs';
 import { impactNode } from './nodes/review-impact/node.mjs';
 import { verifyNode } from './nodes/review-verify/node.mjs';
@@ -32,3 +33,5 @@ export const projectReview = defineWorkflow({
     { id: 'review-changed', from: 'R7', to: 'R1', on: 'rework', when: ({ inputs, evidence }) => evidence.stale === inputs.basis.snapshot.digest },
   ],
 });
+
+export const withStyle = flow => styleFlow(flow, projectReview, { R2: styledUnderstand, R3: styledCompare });

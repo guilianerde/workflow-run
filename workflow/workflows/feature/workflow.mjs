@@ -1,15 +1,16 @@
+import { styleFlow } from '../../shared/style-nodes.mjs';
 import { defineWorkflow } from '../../core/api.mjs';
 import { T, accept, optional } from '../../shared/modules.mjs';
 import { featurePreflight } from '../../shared/preflight.mjs';
 import { step, position, forward, rework, inputs, fromNode, auditInputs, codeReview, delivery, verificationFailed, repairChosen, changed } from '../../shared/development.mjs';
 import { changedDocument } from '../../shared/evidence.mjs';
-import { featureChange } from './nodes/feature-change/node.mjs';
+import { featureChange, styled as styledChange } from './nodes/feature-change/node.mjs';
 import { approvedDocument } from './approved-document.mjs';
 
 import rulesService from './capabilities/review-rules/capability.mjs';
 import { intake } from './nodes/requirement-intake/node.mjs';
 import { scenarios } from './nodes/business-scenarios/node.mjs';
-import { featureVerification } from './nodes/feature-verification/node.mjs';
+import { featureVerification, styled as styledVerification } from './nodes/feature-verification/node.mjs';
 import { integrationPlan } from './nodes/integration-plan/node.mjs';
 import { integrationResults, integrationFailed, publishFeatureDelivery } from './integration-verification.mjs';
 
@@ -52,3 +53,5 @@ export const feature = defineWorkflow({
     rework('F7', 'F5', changed), forward('F8', '$end'), rework('F8', 'F5', ctx => repairChosen(ctx) || changed(ctx)),
   ],
 });
+
+export const withStyle = flow => styleFlow(flow, feature, { F5: styledChange, F6: styledVerification }, ['F6', 'F5']);

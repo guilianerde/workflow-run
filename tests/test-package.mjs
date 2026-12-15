@@ -62,6 +62,10 @@ test('npm 发布包：安装 CLI、全部 skills、执行已安装脚本、卸�
   assert.equal(standards('check').digest, draft.digest);
   const definitions = run(process.execPath, ['.claude/skills/workflow/scripts/flow.mjs', 'definitions'], quickRoot);
   assert.equal(JSON.parse(definitions).length, 7);
+  const styleRoot = path.join(tmp, 'style-project');
+  fs.cpSync(path.join(installed, 'examples/code-style'), styleRoot, { recursive: true });
+  const styleDefs = JSON.parse(run(process.execPath, [cli, 'flow', 'definitions'], styleRoot));
+  assert.equal(styleDefs.flatMap(flow => flow.nodes).filter(n => n.steps.includes('styleCheck')).length, 4);
   // 首页和专题文档随包分发，包内相对链接也必须存在。
   const docs = ['README.md', ...fs.readdirSync(path.join(installed, 'docs')).filter((f) => f.endsWith('.md')).map((f) => `docs/${f}`)];
   for (const doc of docs) {

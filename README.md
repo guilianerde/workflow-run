@@ -80,7 +80,7 @@ npx @rowansenne/workflow-run@latest flow show --id "<运行ID>"
 
 ### 项目代码规范
 
-在业务项目根执行 `npx @rowansenne/workflow-run standards infer` 只读查看已有编码习惯和检查工具。用 `standards init` 生成草稿，编辑后通过 `standards preview` 审阅，再用 `standards approve --confirm <摘要>` 锁定版本。已确认的规范可以在项目装配中注册，供开发与审查共用。[项目规范管理与接入](docs/project-standards.md) · [示例装配](examples/standards/workflow-run/assembly.mjs)
+在业务项目根执行 `npx @rowansenne/workflow-run standards infer` 只读查看已有编码习惯和检查工具。用 `standards init` 生成草稿，编辑后通过 `standards preview` 审阅，再用 `standards approve --confirm <摘要>` 锁定版本。已确认的规范可以在项目装配中注册，供开发与审查共用。[项目规范管理与接入](docs/project-standards.md) · [示例装配](examples/standards/workflow-run/assembly.mjs) · [启用代码风格检查](examples/code-style/workflow-run/assembly.mjs)
 
 ### 扩展流程和查询能力
 
